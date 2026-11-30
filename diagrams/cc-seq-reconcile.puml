@@ -1,63 +1,56 @@
 @startuml
-' Behavior 3: recovery and reconciliation after a failure.
-' Authored in Slice 2. Renders through scripts/render-diagrams.sh.
-' Store-local inventory and the master record are both projections of the per-source
-' event log. A hot standby of the master takes over at once; a copy that lost state
-' rebuilds and then replays from the authoritative log. When the events a store would
-' replay are no longer in its Outbox it sends a snapshot instead, and the master replaces
-' that store's figures.
+' Behavior: outage, recovery and resync. Covers a WAN outage (buffering and overflow
+' mode), the store's reconnect or restart (replay, then a snapshot when history is
+' missing), and master failover under the lease.
+' Renders through scripts/render-diagrams.sh.
 !include style.puml
-title Components-and-Connectors view: behavior, recovery and reconciliation
 
 skinparam sequenceMessageAlign center
-skinparam maxMessageSize 235
+hide footbox
+skinparam maxMessageSize 300
+skinparam defaultFontSize 14
 
 participant "Store Agent" as SA #93C47D
-database "Store durable log\n(Outbox + local\nevent log)" as SLOG #8E7CC3
-database "Store-Local\nInventory" as SLI #8E7CC3
-participant "Communications\nFront-End" as CFE #F1C232
-database "CFE event store" as CFEDB #8E7CC3
-participant "Central Master\nInventory" as CMI #F1C232
-participant "Standby Master\nInventory" as SMI #F1C232
+queue "Outbox" as OB #8E7CC3
+participant "CFE" as CFE #F1C232
+participant "Central Master" as CMI #F1C232
+participant "Lease Monitor" as LM #F1C232
+participant "Standby Master" as SMI #F1C232
 
-== Master failure: the standby takes over (AV-3) ==
-CMI -> CMI : process or host fails
-note over CMI : a master that cannot renew its\nlease stops serving queries, so only\none master answers at a time
-note over SMI : a second subscription that has applied\nevery event, so it is already current;\nmissed heartbeats detect the failure
-SMI -> SMI : takes over the Inventory Query only after\nthe active master's lease has expired;\nquery clients fail over within seconds
-note over CFE, CFEDB : the CFE keeps accepting events and\ndelivering them to the standby; stores\nkeep publishing
-CMI -> SMI : on restart, copies the standby's state\nand per-source applied positions
-CMI -> CFE : subscribe (resume), then resync
-CMI -> CFE : replay from the copied positions
-CFE -> CFEDB : read retained events (replay read path)
-CFE --> CMI : missing events in source order
-note over CMI : applies idempotently, then\nrejoins as the standby
+== WAN outage ==
+SA -> OB : sale commits;\nevent queued
+OB -x CFE : publish fails
+note over SA, CFE : full after one day: overflow mode; sales still commit to\nthe store inventory and local event log, but no event is queued
 
-== Store reconnect or restart (AV-1, TEST-2) ==
-SA -> SLOG : after a restart: replay\nthe local event log
-SLOG --> SA : events in source order
-SA -> SLI : rebuild projection (idempotent)
-SA -> CFE : resync (per-source sequence watermarks)\nIEP / TLS 1.3 mutual certs [secure]
-alt history complete (the normal path, any outage length)
-  SA -> CFE : replay unacknowledged Outbox events
-  note over SA, CFE : backlog drains at up to 2,000 events/s per store\nwhile live sales continue (PERF-4)
-else events to replay no longer in the Outbox
+== Reconnect or restart ==
+SA -> SA : after a restart: rebuild\nfrom the local event log
+OB -> CFE : resync [secure]
+alt history complete (normal path)
+  OB -> CFE : replay from last acknowledged
+  CFE --> OB : BUSY + retry delay
+  note over CFE, SMI : admission budget: 5,000 events/s in total,\nlive first; at most 2,000 events/s per\nrecovering store; random start delay;\nBUSY + retry delay for excess replay
+else history missing
+  opt after overflow mode
+    OB -> CFE : replay all the Outbox holds
+  end
   CFE --> SA : snapshot required
-  SA -> CFE : Store Snapshot (stock per product,\nopen shipping orders, sequence position)
-  CFE -> CMI : deliver Store Snapshot (also to the standby)
-  note over CFE : delivers the open orders to Shipping-Order\nFulfillment, which ignores duplicates\nby order identifier
-  note over CMI : replaces that store's figures and\ncontinues from the snapshot's sequence\nposition (state resynchronization)
+  SA -> CFE : Store Snapshot
+  CFE -> CMI : replace figures
+  CFE -> SMI : replace the store's figures (both masters)
 end
 
-legend right
-  Both inventory copies are projections of the per-source
-  event log. Only the master holding the lease serves queries.
-  A failed master copy copies the standby's state and per-source
-  applied positions, then replays from those positions in the
-  CFE event store. A store replays its Outbox after an outage
-  of any length.
-  Replay is idempotent, so no event is lost or applied twice.
-  A store whose events are no longer in its Outbox sends a
-  snapshot, and the master continues from its position.
+== Master failure ==
+loop every 2 s
+  CMI -> LM : heartbeat\n(renews 10 s lease)
+end
+CMI ->x LM : fails just after renewing
+LM -> SMI : after expiry\n+ margin: numbered\npromote (grants lease)
+SMI -> LM : heartbeat (lease holder)
+CMI -> LM : late renewal, older\npromotion number: refused
+note over CFE, SMI : worst case about 17 s, inside AV-3's 30 s;\nthe CFE keeps accepting events
+
+legend bottom
+  Key: solid arrow = message; dashed = reply; x = failed; "alt" = alternatives; "opt" = optional;
+  "loop" = repetition; [secure] = TLS 1.3, mutual certificates; fills as in the primary presentation.
 endlegend
 @enduml

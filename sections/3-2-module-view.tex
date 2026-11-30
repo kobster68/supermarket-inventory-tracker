@@ -1,11 +1,9 @@
 % Section 3.2 Module Decomposition View (the primary view)
-% The decomposition packet, authored in issue #9. Follows the same view-packet
-% structure as Section 3.1 (view description / primary presentation / element catalog /
-% context / variability / architecture background / related view packets).
+% Follows the same view-packet structure as Section 3.1.
 \subsection{Module Decomposition View}
 \label{sec:module-view}
 
-% Pack the two figures and two tables near their text rather than on float pages, using
+% Pack the two figures and the table near their text rather than on float pages, using
 % the same relaxed float-area fractions as the C&C view, scoped by \begingroup..\endgroup.
 \begingroup
 \renewcommand{\topfraction}{0.85}
@@ -14,138 +12,132 @@
 \renewcommand{\floatpagefraction}{0.7}
 
 \subsubsection{View description}
-This is the primary view of the architecture: the code structure as a hierarchy of
-modules related by is-part-of, close to a domain model, from which the runtime components
-of the key view grow. It conforms to the module decomposition viewpoint of the SEI Views
-and Beyond template, whose element type is the module and whose relation is is-part-of
-(``Software Architecture Document Template,'' \S\,Module Decomposition Viewpoint; Bass,
-Clements, and Kazman 10--11). It shows the units a developer works in --- the Store
-Subsystem, the \CFE, the Distribution Center Subsystem and a Common module of shared code
---- and which runtime component each realises, so the code and runtime structures can be
-read against each other.
+This is the primary view of the architecture. It shows the code as a hierarchy of
+modules, close to the domain model, and the runtime components of the key view are built
+from these modules. The top-level modules are the units a developer works in: the Store
+Subsystem, the \CFE, the Distribution Center Subsystem and a Common module of shared code.
 
 \subsubsection{Primary presentation}
 Figure~\ref{fig:module-decomposition} is a package diagram of the four top-level modules
-and their sub-modules. Nesting is the is-part-of relation and the dashed arrows are the
-uses relation; the notation is read from the figure's key.
+and their sub-modules. A box drawn inside a package is part of that package, and a dashed
+arrow shows that one module uses another. The figure's key gives the notation.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.90\linewidth,height=0.26\textheight,keepaspectratio]{module-decomposition}
-\caption{Module decomposition view --- primary presentation.}
+\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{module-decomposition}
+\caption{Module decomposition view (UML package diagram): primary presentation.}
 \label{fig:module-decomposition}
 \end{figure}
 
 \subsubsection{Element catalog}
 
 \paragraph{Elements.}
-Table~\ref{tab:module-elements} lists the four top-level modules and the runtime
-components of the Components-and-Connectors view (Table~\ref{tab:cc-components}) each
-realises. Every runtime component and data store is realised by exactly one module; the Common module
-realises none, being shared code rather than a running element. The \StandbyMaster is a
-second running instance of the \CentralMasterInventory sub-module, so it adds no module.
-The \AnalyticsClient is not a module of ours: it reads through the \InventoryQuery
-of the \CentralMasterInventory, shown outside the four modules in
-Figure~\ref{fig:module-decomposition}.
+Table~\ref{tab:module-elements} lists the four top-level modules and their
+responsibilities. Each runtime component and data store of the
+Components-and-Connectors view is realized by exactly one module, as
+Section~\ref{sec:relations} records. Common is shared code, so it realizes no runtime
+component. The \StandbyMaster is a second running instance of the
+\CentralMasterInventory sub-module and adds no module. The \AnalyticsClient is not one
+of our modules; it reads through the \InventoryQuery.
 
 \begin{table}[htbp]
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3.5pt}
 \renewcommand{\arraystretch}{0.95}
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.17\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.30\linewidth}|}
+\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.20\linewidth}|>{\raggedright\arraybackslash}X|}
 \hline
-\textbf{Module} & \textbf{Responsibility} & \textbf{Runtime components realised}\\\hline
-Store Subsystem & Code that runs in a store: converts point-of-sale records into \InventoryEvent{}s, keeps the store's own inventory copy, raises a \ShippingOrder when a product reaches its minimum, and buffers events and orders for guaranteed, ordered delivery to the \DC. & \POSAdapter, \StoreAgent, \StoreLocalInventory, \Outbox\\\hline
-\CFE & The pub-sub event bus code at the \DC: persists each event, acknowledges it, manages subscriptions, and delivers every event to every subscriber. Sub-modules: Event Bus, Event Store, Subscription Management. & \CFE, CFE event store\\\hline
-Distribution Center Subsystem & The \DC-side application code: the master record, shipping-order fulfilment, and the subscriber clients. & \DCAgent, \CentralMasterInventory, \StandbyMaster, \ShippingOrderFulfillment, \StoreTrackingClient, \ReportingClient, Master inventory database\\\hline
-Common & Shared code used by the other three modules: the domain types (Figure~\ref{fig:domain-model}) and the \IEP library. & None\\\hline
+\textbf{Module} & \textbf{Responsibility}\\\hline
+Store Subsystem & Code that runs in a store: converts point-of-sale records into \InventoryEvent{}s, keeps the store's inventory copy, raises a \ShippingOrder when a product reaches its minimum, and queues events and orders for ordered delivery to the \DC. Sub-modules: \POSAdapter, \StoreAgent, \StoreLocalInventory, \Outbox.\\\hline
+\CFE & The pub-sub event bus at the \DC: stores and acknowledges each event, manages subscriptions and delivers every event to every subscriber. Sub-modules: Event Bus, Event Store, Subscription Management.\\\hline
+Distribution Center Subsystem & The \DC-side application code: the master record (primary and standby instances), the \LeaseMonitor, the \DCAgent, shipping-order fulfillment and the subscriber clients.\\\hline
+Common & Shared code used by the other three modules: the domain types (Figure~\ref{fig:domain-model}) and the \IEP library.\\\hline
 \end{tabularx}
-\caption{Element catalog --- modules of the module decomposition view and the runtime components each realises.}
+\caption{Element catalog: modules of the module decomposition view.}
 \label{tab:module-elements}
 \end{table}
 
 \paragraph{Domain model.}
-The Common module's Domain Model is decomposed in Figure~\ref{fig:domain-model}, a class
+Figure~\ref{fig:domain-model} decomposes the Common module's Domain Model as a class
 diagram of the shared domain types. The GoF Composite pattern applies only to the family
 hierarchy: a \texttt{ProductFamily} contains sub-families and has at most one parent, so
 the hierarchy is a tree. A \texttt{Product} is not a Composite leaf; it joins families
 through a separate many-to-many membership association, so it may belong to several
 families. A family's \texttt{totalValue()} walks its sub-families and counts each product
-once per family. An \InventoryEvent carries its source,
-product, sequence and quantity delta; an InventoryLevel is the stock of one product at one
-store or \DC; a \ShippingOrder carries lines of product and quantity with a status, raised
-at a store and fulfilled by the \DC; and a report is one of the three the brief names.
-Every association carries multiplicities.
+once per family. An \InventoryEvent carries its source, product, sequence and quantity
+delta; an InventoryLevel is the stock of one product at one store or \DC; a
+\ShippingOrder carries lines of product and quantity with a status, raised at a store
+and fulfilled by the \DC; and a report is one of the three manager reports (lowest stock,
+overstocked items and family total value). Every association carries multiplicities.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.74\linewidth,height=0.34\textheight,keepaspectratio]{domain-model}
-\caption{Module decomposition view --- the Common module's Domain Model, with the family hierarchy as a GoF Composite.}
+\caption{Module decomposition view (UML class diagram): the Common module's Domain Model, with the family hierarchy as a GoF Composite.}
 \label{fig:domain-model}
 \end{figure}
 
 \paragraph{Relations.}
-\emph{Is-part-of} is the nesting in Figure~\ref{fig:module-decomposition}: each sub-module
-is part of its subsystem. \emph{Uses} is the six dashed arrows: the Store Subsystem, the
-\CFE and the Distribution Center Subsystem each use the Common Domain Model; the Store and
-Distribution Center subsystems additionally use the \IEP library; and the
-\AnalyticsClient uses the read-only \InventoryQuery of the \CentralMasterInventory. No
+\emph{Is-part-of} is the nesting in Figure~\ref{fig:module-decomposition}: each
+sub-module is part of its subsystem. \emph{Uses} is the dashed arrows: the Store
+Subsystem, the \CFE and the Distribution Center Subsystem each use the Common Domain
+Model, and the Store and Distribution Center subsystems also use the \IEP library. No
 other module-to-module dependency exists.
 
 \paragraph{Interfaces.}
-The module view fixes two provided interfaces: the \IEP library's, specified in
-Section~\ref{sec:iep}, and the \CentralMasterInventory's read-only \InventoryQuery
-(Table~\ref{tab:cc-connectors}). The other shared contract is the set of domain types in
-Figure~\ref{fig:domain-model}.
+The module view defines three provided interfaces: the \IEP library's, specified in
+Section~\ref{sec:iep}; the \CentralMasterInventory's read-only \InventoryQuery
+(Table~\ref{tab:cc-connectors}); and the \StoreAgent's sales-intake interface, through
+which a \POSAdapter hands over \InventoryEvent{}s. The other shared contract is the set
+of domain types in Figure~\ref{fig:domain-model}.
 
 \paragraph{Behavior.}
-A module view records no runtime behavior; the event flow and the outage-and-replay
-behavior are documented in the Components-and-Connectors view (Section~\ref{sec:cc-view}).
+A module view records no runtime behavior; it is documented in the
+Components-and-Connectors view (Section~\ref{sec:cc-view}).
 
 \paragraph{Constraints.}
 \begin{itemize}[nosep]
-  \item The Common module depends on none of the subsystems; every dependency points into
-  Common, never out of it.
-  \item The Store Subsystem does not depend on the Distribution Center Subsystem (only on
-  Common), so a store can be built, tested and deployed on its own.
-  \item Each runtime component of the Components-and-Connectors view is realised by exactly
-  one module.
+  \item Common depends on no subsystem.
+  \item The Store Subsystem uses only Common.
 \end{itemize}
 
 \subsubsection{Context diagram}
-The module view shares the system boundary of the key view, fixed by the context diagram
-of the Components-and-Connectors view (Figure~\ref{fig:cc-context}) and not repeated here;
-the external POS system is reached only through the \POSAdapter module, and the
-\AnalyticsClient reaches the system only through the \InventoryQuery.
+The module view shares the system boundary of the key view
+(Figure~\ref{fig:cc-context}). The external POS system is reached only through the
+\POSAdapter module.
 
 \subsubsection{Variability mechanisms}
 \label{sec:module-variability}
 \begin{itemize}[nosep]
-  \item \emph{A new client type:} a new sub-module of the Distribution Center Subsystem
-  that subscribes through the \IEP library or reads through the \InventoryQuery, with no
-  change to existing modules (\scnref{MOD-1}, \scnref{INT-2}).
-  \item \emph{Deeper product families:} nesting depth lives in the family Composite, so a
-  new level is a data change, not a module change (\scnref{MOD-2}).
-  \item \emph{More stores:} not a module concern --- every store is the same Store
-  Subsystem, so the chain grows by instances, not modules (\scnref{SCAL-1}).
-  \item \emph{A new platform:} platform-specific code is confined to the \POSAdapter and
+  \item \emph{A new POS product.} A new \POSAdapter implements the \StoreAgent's
+  sales-intake interface and emits \InventoryEvent{}s; the store's configuration selects
+  it at deployment. The \StoreAgent, the \Outbox and the \DC modules do not change (Bass,
+  Clements, and Kazman 108, 124). The \POSAdapter also decides event granularity. Today
+  it emits one event per scan, and a voided line or a cancelled checkout becomes a
+  compensating event. A per-checkout feed would change only this module.
+  \item \emph{A new client type.} A new sub-module of the Distribution Center Subsystem
+  subscribes through the \IEP library or reads through the \InventoryQuery; no existing
+  module changes (\scnref{MOD-1}, \scnref{INT-2}).
+  \item \emph{Deeper product families.} Nesting depth lives in the family Composite, so
+  a new level is a data change (\scnref{MOD-2}).
+  \item \emph{More stores.} Every store runs the same Store Subsystem, so the chain grows
+  by instances and gains no modules (\scnref{SCAL-1}).
+  \item \emph{A new platform.} Platform-specific code is confined to the \POSAdapter and
   the \IEP library's wire binding, so a port touches only those.
 \end{itemize}
 
 \subsubsection{Architecture background}
-This decomposition is organised for modifiability, the quality the decomposition structure
-most directly determines (Bass, Clements, and Kazman 10), using three coupling-reducing
-tactics (Bass, Clements, and Kazman 123--124): \emph{encapsulate} (each subsystem hides
-its internals and platform-specific code is confined to the adapters), \emph{use an
-intermediary} (the \IEP library carries events between the Store and Distribution Center
-subsystems, so neither depends on the other), and \emph{restrict dependencies}
-(dependencies run one way, into Common, so a store builds and deploys alone and a new
-client is added without touching existing modules).
+This decomposition is organized for modifiability, the quality the decomposition
+structure most directly determines (Bass, Clements, and Kazman 10). It uses three
+coupling-reducing tactics (123--124). \emph{Encapsulate}: each subsystem hides its
+internals, and platform-specific code is confined to the \POSAdapter. \emph{Use an
+intermediary}: the \IEP library carries events between the Store and Distribution Center
+subsystems, so neither depends on the other. \emph{Restrict dependencies}: dependencies
+run one way, into Common, so a store can be built, tested and deployed on its own and a
+new client is added without touching existing modules.
 
 \subsubsection{Related view packets}
-This primary view maps onto the Components-and-Connectors key view
-(Section~\ref{sec:cc-view}); the module-to-component mapping is collected in
-Section~\ref{sec:relations}. The Allocation view (Section~\ref{sec:allocation-view}) maps
-these modules and components onto the nodes they run on.
+This view maps onto the Components-and-Connectors key view (Section~\ref{sec:cc-view})
+and, through it, onto the Allocation view (Section~\ref{sec:allocation-view});
+Section~\ref{sec:relations} records both mappings.
 \endgroup

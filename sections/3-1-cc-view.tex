@@ -1,14 +1,15 @@
 % Section 3.1 Components-and-Connectors View (the key view)
-% Owner: Slice 2 (issue #3). The Interfaces subsection keeps the stable label
-% sec:cc-interfaces and inputs Slice 3's interface file; see below.
+% The Interfaces subsection keeps the stable label sec:cc-interfaces and inputs the
+% interface specification file (sections/3-1-iep-interface.tex).
+% This section is the home of the store's one local transaction, overflow mode, retry
+% and idempotent apply (Behavior), and of the lease, heartbeat, failover, replay and
+% snapshot resync (the recovery paragraph under Behavior).
 \subsection{Components-and-Connectors View}
 \label{sec:cc-view}
 
-% This view carries several figures and two tables. Relax the float-area fractions a
-% little so figures pack near their text instead of each taking its own page. These are
-% \renewcommand redefinitions, scoped by \begingroup ... \endgroup so they do not leak
-% into later sections (the float counters are left at their defaults, which already allow
-% two floats per page).
+% Relax the float-area fractions so figures pack near their text instead of each taking
+% its own page. Scoped by \begingroup ... \endgroup so they do not leak into later
+% sections.
 \begingroup
 \renewcommand{\topfraction}{0.85}
 \renewcommand{\bottomfraction}{0.7}
@@ -16,106 +17,81 @@
 \renewcommand{\floatpagefraction}{0.7}
 
 \subsubsection{View description}
-This view shows the Supermarket Inventory Tracking System at runtime: the components
-that compute and hold state and the connectors through which they interact. It conforms
-to the Components-and-Connectors viewpoint of Section~\ref{sec:viewpoints}. Its job is
-to make two things readable: how an \InventoryEvent travels from a store's point-of-sale
-system through the \StoreAgent and its \Outbox to the \CFE at the \DC, is acknowledged,
-and fans out to every subscriber; and what the system does when the link between a store
-and the \DC fails and later recovers.
+This view shows the system at runtime: the components that compute and hold state, and
+the connectors through which they interact. It conforms to the Components-and-Connectors
+viewpoint of Section~\ref{sec:viewpoints}. It shows how an \InventoryEvent travels from a
+store's point-of-sale system to every subscriber at the \DC, and what the system does when
+a link or a master copy fails and later recovers.
 
 \subsubsection{View packet overview}
-The view has one view packet, drawn at the level of the whole system: one store in full
-with a ``one of N'' multiplicity, and the \DC in full. We chose a single system-level
-packet because the stores are identical, so a separate packet per store would repeat the
-same picture, and the interactions worth showing (the store-to-\DC event flow and the
-fan-out at the \DC) are visible in one diagram.
+The view has one view packet at the level of the whole system: one store drawn in full
+as ``one of N'', and the \DC in full. The stores are identical, so a packet per store
+would repeat the same picture, and the store-to-\DC flow and the fan-out at the \DC fit
+in one diagram.
 
 \subsubsection{Architecture background}
 \label{sec:cc-background}
-This background covers only decisions whose scope is this view. The choice of the
-publish--subscribe pattern itself, and the alternatives we rejected (synchronous
-client--server and a full message bus in every store), are argued once in
-Section~\ref{sec:approaches} and are not repeated here.
+The choice of publish--subscribe and the rejected alternatives are argued in
+Section~\ref{sec:approaches}. This subsection covers only decisions whose scope is this
+view.
 
-We draw the \IEP connector as a single n-ary publish--subscribe connector rather than as
-a mesh of point-to-point links. The \CFE is the event bus of the Publish-Subscribe
-pattern, which joins many publishers to many subscribers through one connector (Bass,
-Clements, and Kazman 129--130); a publish--subscribe connector is naturally n-ary (335).
-Drawing it once, centered on the \CFE, keeps the picture honest about what is one
-connector, and it stays readable as clients are added, which is the behavior the
-modifiability and scalability scenarios ask for.
+We draw the \IEP as one n-ary publish--subscribe connector centered on the \CFE. The \CFE
+is the event bus of the Publish-Subscribe pattern, which joins many publishers to many
+subscribers through one connector (Bass, Clements, and Kazman 129--130); such a
+connector is naturally n-ary (335). Drawn once, it stays readable as clients are added.
 
-We carry one stream of inventory events, partitioned per source, rather than routing by
-topic. Every subscriber receives every event and filters locally. This trades a little
-extra fan-out for not maintaining a family-topic routing table at the \CFE: with at most
-ten subscribers the extra delivery cost is small, while a topic scheme would add routing
-logic and family-topic maintenance that would track the product-family hierarchy.
-Store-raised shipping orders travel as a second message type on the same connector, with
-the same at-least-once, per-source ordering and acknowledgement.
+We carry one stream of inventory events, partitioned per source, and every subscriber
+filters locally. With at most ten subscribers the extra fan-out is small, and the \CFE
+needs no routing table that tracks the product-family hierarchy. Store-raised shipping
+orders travel as a second message type on the same connector, with the same delivery
+semantics.
 
 The \StandbyMaster is an active-redundancy hot spare of the \CentralMasterInventory
 (Bass, Clements, and Kazman 66--67): a second subscription on a second \DC host that
-applies every event, so it is current when the primary fails. It reuses the fan-out, so it adds
-no new connector. The \AnalyticsClient wants current stock, not every event, so it
-queries the master through the read-only \InventoryQuery instead of subscribing, as a
-client of the Client-Server pattern (126--127). That interface is the boundary: it
-authorizes each client and limits its request rate (Authorize actors, Limit access, 174).
-
-We document three behaviors. The normal path (publish, acknowledge, fan-out) shows
-delivery, throughput and the secure channel on a good day; the outage path (buffer,
-reconnect, replay) shows the availability and delivery guarantees on a bad one; the
-recovery path shows the standby taking over and a store or master copy rebuilding after
-it loses state.
+applies every event, so it is current when the primary fails. The \LeaseMonitor on the
+same host decides which master serves queries.
 
 \subsubsection{Variability mechanisms}
 \label{sec:cc-variability}
 The view has two variation points, both exercised at run time.
 \begin{itemize}[nosep]
-  \item \emph{Number of stores.} The chain starts at three stores and is designed to
-  reach ten (\scnref{SCAL-1}). Each store is an instance of the \Store boundary in the
-  primary presentation, so adding one is one configured \StoreAgent plus one registered
-  source identity: it adds an instance and a publisher on the \IEP connector, with no
-  change to the \CFE or the subscribers. Nothing else in the view changes.
-  \item \emph{Number and kind of clients.} A new client either subscribes to the \CFE
-  through the \IEP or reads the master through the \InventoryQuery, so it is added
-  without changing the \CFE or the master (\scnref{MOD-1}, \scnref{INT-1},
-  \scnref{SCAL-2}, \scnref{INT-2}). Because every subscriber filters locally, the
-  product-family hierarchy can gain a nesting level (\scnref{MOD-2}) as a data change.
+  \item \emph{Number of stores} (\scnref{SCAL-1}). Each store is an instance of the
+  \Store boundary. Adding one means configuring a \StoreAgent and registering its source
+  identity; it adds a publisher on the \IEP and changes neither the \CFE nor the
+  subscribers.
+  \item \emph{Number and kind of clients} (\scnref{MOD-1}, \scnref{INT-1},
+  \scnref{SCAL-2}, \scnref{INT-2}). A new client subscribes to the \CFE through the \IEP
+  or reads the master through the \InventoryQuery, with no change to the \CFE or the
+  master. Because subscribers filter locally, a new level of product families
+  (\scnref{MOD-2}) is a data change.
 \end{itemize}
 
 \subsubsection{Primary presentation}
 Figure~\ref{fig:cc-primary} is the primary presentation. The store boundary holds the
 \POSAdapter, the \StoreAgent, the \StoreLocalInventory and the \Outbox; the external POS
-system sits outside it and feeds a one-way event stream in. The \DC boundary holds the
-\CFE and its event store, the \DCAgent, the \CentralMasterInventory and its database,
-the \StandbyMaster on a second \DC host (Section~\ref{sec:allocation-view}),
-\ShippingOrderFulfillment, a \StoreTrackingClient and a \ReportingClient; the
-\AnalyticsClient is an external query client, drawn outside the boundary as a future client.
-The store and \DC managers appear as actors who query the system. The \CFE is the pub-sub
-event bus; it provides the \IEP, drawn as a named interface (a port with a lollipop) that
-the publishers and the subscribers attach to, so the connector is a first-class element.
-The \CentralMasterInventory provides the \InventoryQuery the same way, and the
-\StandbyMaster takes it over on failover. Queues, stores and connectors are read from the
-figure's key.
+system feeds it a one-way event stream. The \DC boundary holds the \CFE and its event
+store, the \DCAgent, the \CentralMasterInventory and its database, the subscriber
+clients, and the second \DC host with the \StandbyMaster and the \LeaseMonitor. The
+\AnalyticsClient is a future external query client, drawn outside the boundary. The \CFE
+provides the \IEP and the \CentralMasterInventory provides the \InventoryQuery, each
+drawn as a named port that connectors attach to. The figure's key gives the notation.
 
-\begin{figure}[htbp]
+\begin{figure}[p]
 \centering
-\includegraphics[width=\linewidth,height=0.9\textheight,keepaspectratio]{cc-primary}
-\caption{Components and Connectors view --- primary presentation.}
+\includegraphics[width=\linewidth,height=0.95\textheight,keepaspectratio]{cc-primary}
+\caption{Components-and-Connectors view (UML component diagram): primary presentation.}
 \label{fig:cc-primary}
 \end{figure}
 
 \subsubsection{Element catalog}
-The catalog describes each element and connector shown in the primary presentation. The
-interfaces part of the catalog is the Interfaces subsection
-(Section~\ref{sec:cc-interfaces}), which follows.
+The interfaces part of the catalog is Section~\ref{sec:cc-interfaces}.
 
 \paragraph{Elements.}
-Table~\ref{tab:cc-components} lists the components. Location, persistent state and quality
-properties are the properties named in the viewpoint (Section~\ref{sec:viewpoints}). The
-two internal stores, the CFE event store and the master inventory database, have their own
-rows, so every box in the figure has a row and every row is a box.
+Table~\ref{tab:cc-components} lists the components with the properties the viewpoint
+names (Section~\ref{sec:viewpoints}). Every box in the figure has a row. The store and
+\DC managers are human roles and have no rows: the store manager queries the
+\StoreAgent, and the \DC manager queries the \ReportingClient and the
+\StoreTrackingClient.
 
 \begin{table}[htbp]
 \centering
@@ -125,181 +101,171 @@ rows, so every box in the figure has a row and every row is a box.
 \begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.15\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.10\linewidth}|>{\raggedright\arraybackslash}p{0.11\linewidth}|>{\raggedright\arraybackslash}p{0.15\linewidth}|}
 \hline
 \textbf{Element} & \textbf{Responsibility} & \textbf{Location} & \textbf{Persistent state} & \textbf{Key quality properties}\\\hline
-\POSAdapter & Turns the external POS system's sales records, arriving as a one-way event stream, into \InventoryEvent{}s. & Store (boundary) & None & Per-store throughput (\scnref{PERF-1})\\\hline
-\StoreAgent & Applies each event in one local transaction (stock update and \Outbox append commit together); forwards to the \CFE; raises a \ShippingOrder at minimum stock; serves local inventory queries; under supervision restarts and rebuilds from the local durable log. & Store & Via its stores & Recovery (\scnref{AV-1}): supervised restart, local log the recovery source\\\hline
-\StoreLocalInventory & The store's inventory copy, readable and updatable with no WAN; a projection of the local event log. & Store & Yes (database) & 99\% local availability (\scnref{AV-1})\\\hline
-\Outbox & Durable, ordered queue holding events until the \CFE acknowledges them; keeps the last acknowledged sequence number and replays unacknowledged events on reconnect. & Store & Yes (queue) & Delivery (\scnref{AV-2}); sized in days at 100 events/s (\scnref{AV-1}); catch-up 2{,}000 events/s while live (\scnref{PERF-4})\\\hline
-\CFE & The pub-sub event bus: persists each event, acknowledges it to the publishing \Outbox, delivers every event to every subscriber, and keeps a per-subscription delivered position. & \DC & Yes (event store) & 100\% delivery (\scnref{AV-2}); \mbox{1{,}000} events/s (\scnref{PERF-2})\\\hline
-\DCAgent & Publishes the \DC's own stock events (goods receipts and dispatches when goods ship) through the \CFE. & \DC & None & Master covers \DC stock\\\hline
-\CentralMasterInventory & Authoritative record of all store and \DC stock; a projection of the per-source event log; provides the \InventoryQuery. After a failure it copies the \StandbyMaster's state and its per-source applied positions, then runs \opReplay from those copied positions. & \DC & Yes (database) & Recovery (\scnref{AV-3}); access (\scnref{SEC-1})\\\hline
-\StandbyMaster & Hot spare: a second subscription that applies every event idempotently; takes over the \InventoryQuery only after the active master's lease has expired, so only one master serves queries at a time. & Second \DC host & Yes (own database) & Failover within 30 seconds (\scnref{AV-3})\\\hline
-\ShippingOrderFulfillment & Subscriber that receives store-raised \ShippingOrder{}s, reads the master through the \InventoryQuery, and presents each order to the \DC manager for fulfilment. & \DC & None & Order usability (\scnref{USE-1})\\\hline
-\StoreTrackingClient & Subscriber; shows a store's inventory and answers the \DC manager's store-status queries. & \DC & None & Variable client (\scnref{SCAL-2}, \scnref{INT-2})\\\hline
-\ReportingClient & Subscriber; answers the \DC manager's report queries. & \DC & None & Report load (\scnref{PERF-3}, \scnref{USE-2})\\\hline
-CFE event store & Durable log of every accepted event; retains each until every active subscription has acknowledged past it, and serves the replay read path to a subscriber that fell behind. & \DC & Yes & Replay (\scnref{AV-2}, \scnref{AV-3}, \scnref{TEST-1})\\\hline
-Master inventory database & Holds the stock levels kept by the \CentralMasterInventory. & \DC & Yes & Access control (\scnref{SEC-1})\\\hline
-External POS system & Store point-of-sale; emits sales records as a one-way event stream. Shown for context. & External (per store) & --- & Per-store throughput (\scnref{PERF-1})\\\hline
-\AnalyticsClient & External read-only query client of the master through the \InventoryQuery, a future client; authorized and rate-limited. Shown for context. & External & --- & Integration (\scnref{INT-1})\\\hline
+\POSAdapter & Turns the external POS system's sales records into \InventoryEvent{}s. & Store (boundary) & None & Per-store throughput (\scnref{PERF-1})\\\hline
+\StoreAgent & Commits each sale in one local transaction; raises a \ShippingOrder at minimum stock; answers local inventory queries; after a restart, rebuilds the store inventory from its local event log. & Store & Via its stores & Local availability (\scnref{AV-1})\\\hline
+\StoreLocalInventory & The store's inventory copy, readable and updatable with no WAN, kept with the local event log it is rebuilt from. & Store & Yes (database, local event log) & Local availability (\scnref{AV-1})\\\hline
+\Outbox & Durable, ordered queue that keeps each event until the \CFE accepts it. & Store & Yes (queue) & Delivery (\scnref{AV-2}); holds \BufferDays at peak (\scnref{AV-1})\\\hline
+\CFE & The pub-sub event bus: stores each event, acknowledges it to the publisher and delivers it to every subscriber. & \DC & Yes (event store) & Delivery (\scnref{AV-2}); throughput (\scnref{PERF-2}, \scnref{PERF-4})\\\hline
+\DCAgent & Publishes the \DC's own stock events (goods received and goods shipped). & \DC & None & Master covers \DC stock\\\hline
+\CentralMasterInventory & Authoritative record of all store and \DC stock; serves the \InventoryQuery while it holds the lease. & \DC & Yes (database) & Failover (\scnref{AV-3}); access (\scnref{SEC-1})\\\hline
+\StandbyMaster & Hot spare: a second subscription that applies every event; serves the \InventoryQuery once promoted. & Second \DC host & Yes (own database) & Failover (\scnref{AV-3})\\\hline
+\LeaseMonitor & Records the active master's heartbeats and grants its lease; promotes the \StandbyMaster after the lease expires. & Second \DC host & Promotion number & One serving master (\scnref{AV-3})\\\hline
+\ShippingOrderFulfillment & Subscriber that receives store-raised \ShippingOrder{}s, reads stock through the \InventoryQuery, and presents each order to the \DC manager. & \DC & None & Order usability (\scnref{USE-1})\\\hline
+\StoreTrackingClient & Subscriber; shows a store's inventory and status to the \DC manager. & \DC & None & Variable client (\scnref{SCAL-2}, \scnref{INT-2})\\\hline
+\ReportingClient & Subscriber; produces the \DC manager's reports. & \DC & None & Report load (\scnref{PERF-3}, \scnref{USE-2})\\\hline
+CFE event store & Durable log of every accepted event, kept until no subscription needs it; source for replay. & \DC & Yes & Replay (\scnref{AV-2}, \scnref{TEST-1})\\\hline
+Master inventory database & Holds the stock levels of the \CentralMasterInventory. & \DC & Yes & Access control (\scnref{SEC-1})\\\hline
+External POS system & Store point-of-sale; shown for context. & External & --- & Per-store throughput (\scnref{PERF-1})\\\hline
+\AnalyticsClient & Future read-only query client; shown for context. & External & --- & Integration (\scnref{INT-1})\\\hline
 \end{tabularx}
-\caption{Element catalog --- components of the Components and Connectors view.}
+\caption{Element catalog: components of the Components-and-Connectors view.}
 \label{tab:cc-components}
 \end{table}
-
-\emph{Human roles (not components).} The store manager and the \DC manager appear as
-actors in the figure, not as rows above: the store manager queries its \StoreAgent for
-local inventory, and the \DC manager queries the \ReportingClient and the
-\StoreTrackingClient for reports and store status.
 
 \paragraph{Relations.}
 Table~\ref{tab:cc-connectors} lists the connectors, grouped by the five stereotyped types
 the viewpoint defines: \texttt{<<pub-sub>>}, \texttt{<<event stream>>},
-\texttt{<<request/reply>>}, \texttt{<<data access>>} and \texttt{<<local call>>}. The two
-store-to-\DC legs of the \IEP connector, the publish leg and the acknowledgement leg, run
-over TLS 1.3 with mutual certificate authentication (\scnref{SEC-2}); the figure marks
-them \texttt{[secure]}. The analytics query leg crosses the system boundary, and the
-\InventoryQuery authorizes and rate-limits it. Every other connector is
-local to a store or to the \DC.
+\texttt{<<request/reply>>}, \texttt{<<data access>>} and \texttt{<<local call>>}. The
+store-to-\DC legs of the \IEP run over TLS 1.3 with mutual certificate authentication
+(\scnref{SEC-2}), marked \texttt{[secure]} in the figure. The analytics query leg
+crosses the system boundary; every other connector is local to a store or to the \DC.
 
 \begin{table}[htbp]
 \centering
 \footnotesize
 \setlength{\tabcolsep}{3pt}
 \renewcommand{\arraystretch}{0.95}
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.12\linewidth}|>{\raggedright\arraybackslash}p{0.11\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.12\linewidth}|>{\raggedright\arraybackslash}p{0.06\linewidth}|>{\raggedright\arraybackslash}p{0.15\linewidth}|}
+\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.12\linewidth}|>{\raggedright\arraybackslash}p{0.11\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.12\linewidth}|>{\raggedright\arraybackslash}p{0.06\linewidth}|>{\raggedright\arraybackslash}p{0.17\linewidth}|}
 \hline
 \textbf{Connector} & \textbf{Type} & \textbf{Endpoints} & \textbf{Protocol} & \textbf{Secure} & \textbf{Delivery semantics}\\\hline
-\IEP bus & pub-sub (n-ary) & Publishers: store \Outbox{}es ($\times$N), \DCAgent; pub-sub event bus: \CFE; subscribers: \CentralMasterInventory, \StandbyMaster, \ShippingOrderFulfillment, \StoreTrackingClient, \ReportingClient & \IEP over TLS 1.3 with mutual certificates on the store-to-\DC legs & Yes (store--\DC) & At-least-once, ordered per source, idempotent by event ID; carries \InventoryEvent{}s and \ShippingOrder{}s; publishers acknowledged to the \Outbox, subscribers acknowledge a cumulative cursor; replayable\\\hline
-Inventory query & request/ reply & \ReportingClient, \StoreTrackingClient, \ShippingOrderFulfillment and the \AnalyticsClient to the \CentralMasterInventory; to the \StandbyMaster on failover & \InventoryQuery & Yes & Synchronous, read-only; each client authorized and rate-limited\\\hline
+\IEP bus & pub-sub (n-ary) & Publishers: store \Outbox{}es ($\times$N), \DCAgent; bus: \CFE; subscribers: \CentralMasterInventory, \StandbyMaster, \ShippingOrderFulfillment, \StoreTrackingClient, \ReportingClient & \IEP; TLS 1.3 with mutual certificates store--\DC & Yes (store--\DC) & At-least-once, ordered per source, applied once by event ID; replayable (Section~\ref{sec:iep})\\\hline
+Inventory query & request/ reply & Query clients and the \AnalyticsClient to the master that holds the lease & \InventoryQuery & Yes & Synchronous, read-only; authorized and rate-limited\\\hline
+Lease and promotion & request/ reply & \CentralMasterInventory to the \LeaseMonitor (heartbeat, lease grant); \LeaseMonitor to the \StandbyMaster (promote) & Internal \DC messages & In \DC & Heartbeat every \HeartbeatInterval renews a \LeaseLength lease; numbered promote\\\hline
 Manager query & request/ reply & Store manager to the \StoreAgent; \DC manager to the \ReportingClient and \StoreTrackingClient & Internal query API & In store, in \DC & Synchronous, read-only\\\hline
-POS feed & event stream & External POS system to the \POSAdapter & External POS protocol (to be confirmed with the external system owner) & Per owner & One-way; the adapter converts each record into an \InventoryEvent\\\hline
-Store-side store access & data access & \StoreAgent to the \StoreLocalInventory and to the \Outbox & Local & N/A & Durable, ordered append; local read and update\\\hline
-\DC-side store access & data access & \CFE to its event store; \CentralMasterInventory and \StandbyMaster each to its own database & Local & N/A & Durable persistence; the \CFE also reads the event store on the replay read path\\\hline
-Boundary hand-off & local call & \POSAdapter to the \StoreAgent & In-process & N/A & In-process call between a component and its boundary element\\\hline
+POS feed & event stream & External POS system to the \POSAdapter & POS product's own protocol & Per owner & One-way\\\hline
+Store data access & data access & \StoreAgent to the \StoreLocalInventory and the \Outbox & Local & N/A & One local transaction\\\hline
+\DC data access & data access & \CFE to its event store; each master to its own database & Local & N/A & Durable\\\hline
+Boundary hand-off & local call & \POSAdapter to the \StoreAgent (sales intake) & In-process & N/A & In-process call\\\hline
 \end{tabularx}
-\caption{Element catalog --- connectors of the Components and Connectors view.}
+\caption{Element catalog: connectors of the Components-and-Connectors view.}
 \label{tab:cc-connectors}
 \end{table}
 
 \paragraph{Behavior.}
-Figures~\ref{fig:cc-seq-publish},~\ref{fig:cc-seq-outage} and~\ref{fig:cc-seq-reconcile}
-document the three behaviors.
-
-Figure~\ref{fig:cc-seq-publish} is the normal path. A sale reaches the \POSAdapter as a
-one-way event stream, and the \POSAdapter hands the \StoreAgent an \InventoryEvent. In one
-local transaction the stock update in the \StoreLocalInventory and the \Outbox append
-commit together, so the store never waits on the WAN. The \Outbox then runs \opPublish to the
-\CFE over the secure channel; the \CFE
-persists the event, returns an \opAck to the \Outbox, and delivers the event to every
-subscriber, which filters locally and stays idempotent by event ID. Each subscriber
-acknowledges a cumulative cursor, so the \CFE holds the delivered position of every
-subscription. A store-raised \ShippingOrder travels the same path as a second message
-type. This path answers the per-store rate of \scnref{PERF-1} and, at the \DC, the
-aggregate of \scnref{PERF-2}; the acknowledgement answers \scnref{AV-2}; and the publish
-and acknowledge legs, over TLS 1.3 with mutual certificates, answer \scnref{SEC-2}.
-
-Figure~\ref{fig:cc-seq-outage} is the outage path. While the WAN link is down the store
-keeps applying events locally and the \Outbox buffers them in order, so local inventory
-stays reachable (\scnref{AV-1}). On reconnect the \Outbox runs \opReplay from the last
-acknowledged sequence number and, if a larger gap is found, \opResync; the \CFE
-acknowledges each event and the subscribers ignore duplicates by event ID, so no event is
-lost (\scnref{AV-2}, \scnref{TEST-1}). Replay is the normal path for an outage of any
-length: the \Outbox is sized in days at the per-store rate
-(Section~\ref{sec:analysis-results}), and the backlog drains at up to 2{,}000 events/s per
-store while live sales continue, so catch-up time grows with the outage
-(\scnref{PERF-4}).
-
-Figure~\ref{fig:cc-seq-reconcile} is the recovery path. The \StoreLocalInventory and the
-\CentralMasterInventory are both projections of the per-source event log, so a side that
-lost state rebuilds by replay after a resync compares per-source sequence watermarks. When
-the \CentralMasterInventory fails (\scnref{AV-3}), missed heartbeats (Bass, Clements, and
-Kazman 57) detect it and query clients fail over to the already current \StandbyMaster
-within 30 seconds, while the \CFE keeps accepting events. Only one master serves the
-\InventoryQuery at a time: the active master holds a lease, a master that cannot renew its
-lease stops serving queries, and the standby takes over only after that lease has expired,
-so a network partition cannot leave two masters answering. The failed copy copies the
-standby's state and its per-source applied positions, runs \opReplay from those copied
-positions, and rejoins as the standby. After a
-store restart (\scnref{TEST-2}) the \StoreAgent rebuilds the \StoreLocalInventory from
-its own durable log, then resyncs with the \CFE and replays its \Outbox. If the events
-the store would need to replay are no longer in its \Outbox, the \CFE's resync declares
-a snapshot required, and the store sends a \StoreSnapshot of its stock per product, every
-confirmed \ShippingOrder the \DC has not yet acknowledged, and its sequence position. The
-master replaces that store's figures and continues from the snapshot's sequence position
-(state resynchronization, 60). The open orders reach \ShippingOrderFulfillment, which ignores
-an order it already holds by the order's identifier, so an order delivered before the outage
-and again in the snapshot is fulfilled once. Replay is idempotent, so no event is lost or applied twice
-(Section~\ref{sec:iep}).
+Two UML sequence diagrams show the behavior: Figure~\ref{fig:cc-seq-publish} the normal
+path, and Figure~\ref{fig:cc-seq-reconcile} outage, recovery and resync. The capacity
+and timing figures quoted here are derived in Section~\ref{sec:analysis-results}.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.70\linewidth,height=0.30\textheight,keepaspectratio]{cc-seq-publish}
-\caption{Components and Connectors view --- behavior: publish, acknowledge, and fan-out.}
+\includegraphics[width=0.85\linewidth,height=0.5\textheight,keepaspectratio]{cc-seq-publish}
+\caption{Components-and-Connectors view, behavior (UML sequence diagram): normal path.}
 \label{fig:cc-seq-publish}
 \end{figure}
 
-\begin{figure}[htbp]
+\begin{figure}[tp]
 \centering
-\includegraphics[width=0.64\linewidth,height=0.30\textheight,keepaspectratio]{cc-seq-outage}
-\caption{Components and Connectors view --- behavior: outage, buffering, and replay.}
-\label{fig:cc-seq-outage}
-\end{figure}
-
-\begin{figure}[htbp]
-\centering
-\includegraphics[width=0.8\linewidth,height=0.6\textheight,keepaspectratio]{cc-seq-reconcile}
-\caption{Components and Connectors view --- behavior: recovery and reconciliation after a failure.}
+\includegraphics[width=\linewidth,height=0.92\textheight,keepaspectratio]{cc-seq-reconcile}
+\caption{Components-and-Connectors view, behavior (UML sequence diagram): outage, recovery and resync.}
 \label{fig:cc-seq-reconcile}
 \end{figure}
+
+\emph{Normal path.} The \POSAdapter turns each sales record into an \InventoryEvent and
+hands it to the \StoreAgent. In one local transaction the \StoreAgent updates the stock
+in the \StoreLocalInventory, records the sale in the local event log, takes the store's
+next sequence number and appends the event to the \Outbox. The sale is then recorded,
+and the store never waits on the WAN. The local event log is a durable, ordered record of
+every committed sale, kept at the store apart from the \Outbox; it is not pruned when the
+\CFE accepts an event, and the \StoreAgent rebuilds the store inventory from it. The
+\Outbox publishes the event to the \CFE over the secure channel and repeats the publish
+with the same event ID until the \CFE acknowledges it. The \CFE stores the event before it
+acknowledges, then delivers it to every subscriber. Each subscriber filters locally and
+applies an event only once by its ID, so a retry or a replay never counts a sale twice.
+Acknowledgements, positions and pruning are part of the interface
+(Section~\ref{sec:iep}). A store-raised \ShippingOrder takes the same path. This path
+answers \scnref{PERF-1}, \scnref{PERF-2}, \scnref{AV-2} and \scnref{SEC-2}.
+
+\emph{Outage.} While the WAN link is down, sales keep committing locally and the \Outbox
+holds their events in order, so the store inventory stays readable and updatable
+(\scnref{AV-1}). The \Outbox holds \BufferDays of events at the peak rate, which is
+\BufferEvents. When it is full, the store enters overflow mode: each sale still commits
+to the \StoreLocalInventory and the local event log in one local transaction and advances
+the sequence, but the \Outbox queues no new event. On reconnect the \Outbox runs
+\opResync, then \opReplay from the last acknowledged event, so no buffered event is lost
+(\scnref{AV-2}, \scnref{TEST-1}). After overflow mode the store also sends its
+\StoreSnapshot (see store recovery below), so the sales made in overflow mode still reach
+the central figures. When many stores reconnect at once, the \CFE admits at most \AdmissionBudget in total.
+Live events go first, and the recovering stores share the rest, at most \RecoveryCap per
+recovering store. Each store starts its replay after a random delay, and the \CFE answers
+excess replay with \texttt{BUSY} and a retry delay (\scnref{PERF-4}).
+
+\emph{Master failover.} Both inventory copies are built from the per-source event log,
+so a copy that lost state rebuilds by replay. For master failover (\scnref{AV-3}), the active
+master sends a heartbeat every \HeartbeatInterval to the \LeaseMonitor on the second \DC
+host, and each heartbeat renews the master's \LeaseLength lease (the Heartbeat tactic;
+Bass, Clements, and Kazman 57). Only the lease holder serves the \InventoryQuery. If the
+heartbeats stop, the master stops serving queries as soon as its own lease runs out
+unrenewed, even if it is still running. It times the lease from the moment it sent the
+heartbeat, so it stops no later than the \LeaseMonitor's expiry. The \LeaseMonitor waits
+for the lease to expire plus a small margin for clock drift, then sends a numbered
+promote to the \StandbyMaster. The promote grants the lease to the standby, which is
+already current; it starts serving queries and sends its own heartbeats to the
+\LeaseMonitor. The \LeaseMonitor refuses any renewal that carries an
+older promotion number, so a master that was cut off and comes back cannot serve again.
+Query clients that time out or are refused retry the other master until one answers.
+The \CFE keeps accepting events throughout, so stores are not affected. The worst
+case is a master that fails just after renewing: queries wait for that lease to run out
+and resume after about \FailoverWorstCase, within the \FailoverBound that \scnref{AV-3} allows. A
+known risk remains: if the second \DC host fails, the healthy master cannot renew its
+lease and stops serving queries. A failed master, once restarted, copies the standby's
+state, replays the events it missed from the \CFE and rejoins as the standby.
+
+\emph{Store recovery.} After a
+store restart (\scnref{TEST-2}) the \StoreAgent rebuilds the \StoreLocalInventory from
+its local event log and then resyncs like a reconnecting store. Replay is the normal
+path after an outage of any length. A store sends its \StoreSnapshot only when the
+central system reports the store's history missing, on reconnect or restart; it never
+sends one on a schedule. History is missing when the store lost its local history or ran
+in overflow mode. After lost local history the store sends only the snapshot; after
+overflow mode it first replays everything its \Outbox holds, then sends the snapshot to
+cover the overflow period. The snapshot carries the store's stock per product, its open shipping
+orders and its sequence position. Both masters replace that store's figures and continue
+from that position, which is the state resynchronization tactic (Bass, Clements, and
+Kazman 60). \ShippingOrderFulfillment ignores an order it already holds, by order
+identifier, so each order is fulfilled once.
 
 \paragraph{Constraints.}
 \begin{itemize}[nosep]
   \item There is one \CFE per \DC.
-  \item The \Outbox preserves order per source: events leave a store in their source
-  sequence.
-  \item Every subscriber is idempotent by event ID.
-  \item A store never blocks on the WAN; local reads and writes continue during an
-  outage.
-  \item An \InventoryEvent is immutable once acknowledged.
-  \item A \ShippingOrder travels as a second message type on the same \IEP connector,
-  with the same delivery semantics as an \InventoryEvent.
-  \item Every subscriber acknowledges a cumulative cursor; the CFE event store prunes
-  an event once every active subscription has acknowledged past it.
-  \item The \AnalyticsClient reads only through the \InventoryQuery; it never
-  subscribes or writes.
+  \item Events leave a store in source-sequence order.
+  \item A store never blocks on the WAN.
+  \item An acknowledged \InventoryEvent is never changed; a correction is a new
+  compensating event.
+  \item At most one master serves the \InventoryQuery at a time.
 \end{itemize}
-The number of stores and the number of subscribers are variation points
-(Section~\ref{sec:cc-variability}), not constraints.
 
 \subsubsection{Interfaces}
 \label{sec:cc-interfaces}
-The one interface this view needs specified is the interface of the key component, the
-\CFE, which is the \IEP. It is specified in its own file, input here so that Slice~3 can
-author it independently:
+The interface this view needs specified is that of the key component, the \CFE: the
+\IEP.
 
 \input{sections/3-1-iep-interface}
 
 \subsubsection{Context diagram}
-Figure~\ref{fig:cc-context} fixes the scope of this view packet. The shaded box is the
-whole system of the primary presentation, the store systems and the \DC system taken as
-one. Outside it are the two external systems, the POS system and the \AnalyticsClient, and
-the store and \DC managers, shown with the interactions the view cares about: sales records
-in as a one-way event stream, read-only queries in from the \AnalyticsClient through the
-\InventoryQuery, store inventory
-views out to the store manager, and master inventory, reports and shipping orders out to
-the \DC manager. The system-level context, with the exchanged-information table, is in
-Section~\ref{sec:goals-context}.
+Figure~\ref{fig:cc-context} defines the scope of this view packet. The shaded box is the
+whole system of the primary presentation. Outside it are the POS system, the
+\AnalyticsClient and the two managers, with the interactions the view cares about. The
+system-level context is in Section~\ref{sec:goals-context}.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.86\linewidth,height=0.25\textheight,keepaspectratio]{cc-context}
-\caption{Components and Connectors view --- context diagram.}
+\includegraphics[width=0.80\linewidth,height=0.22\textheight,keepaspectratio]{cc-context}
+\caption{Components-and-Connectors view (UML component diagram): context diagram.}
 \label{fig:cc-context}
 \end{figure}
 
 \subsubsection{Related view packets}
-The module decomposition view (Section~\ref{sec:module-view}) delivered in this draft
-shows the implementation units that realize these runtime components; the mapping between
-the two views is recorded in Section~\ref{sec:relations}, where no inconsistencies were
-found. The Allocation view (Section~\ref{sec:allocation-view}) shows the nodes these
-components run on, including the second \DC host of the \StandbyMaster.
+The module decomposition view (Section~\ref{sec:module-view}) shows the code units that
+realize these components, and the Allocation view (Section~\ref{sec:allocation-view})
+shows the nodes they run on. Section~\ref{sec:relations} maps the three views.
 \endgroup
