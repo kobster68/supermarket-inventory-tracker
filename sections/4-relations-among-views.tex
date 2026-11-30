@@ -10,7 +10,7 @@ of the C\&C view is realised by exactly one module of the module view, as
 Table~\ref{tab:view-mapping} records. The module view adds one module, Common, that is
 implementation-only --- the shared domain types and the \IEP library --- and so has no
 runtime component of its own. The \StandbyMaster is a second instance of the module that
-realises the \CentralMasterInventory. The external \AnalyticsClient is outside the system:
+realises the \CentralMasterInventory. The \AnalyticsClient is outside the system:
 it reads through the \InventoryQuery and realises no module of ours, so it is not mapped.
 
 \begin{table}[htbp]

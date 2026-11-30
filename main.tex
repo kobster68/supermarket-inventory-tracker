@@ -5,6 +5,38 @@
 % FROZEN CONTRACT: this root file, macros.tex, scenarios.tex and the list of
 % \input section files change only through a small, separate pull request, never
 % on a slice branch.
+%
+% CONTRACT: one home per behaviour; elsewhere one line plus a cross-reference.
+% Each behaviour is explained in full only in its home section; every other section
+% states it in one line and cross-references the home.
+%   Behaviour                                         Home                 Elsewhere
+%   ------------------------------------------------  -------------------  ----------------------
+%   Store's one local transaction (stock, sequence,   C&C behaviour        one line + ref
+%     outgoing event) and overflow mode               (Section 3.1)
+%   Retry with the same ID; idempotent apply by       C&C behaviour        one line + ref
+%     event ID                                        (Section 3.1)
+%   Cumulative acknowledgements, accepted/applied     Interface summary    one line + ref
+%     positions, persist-before-acknowledge, pruning  (Section 3.1.7)
+%   Lease, heartbeat, failover to the standby;        C&C recovery         one line + ref
+%     rebuilding the failed copy                      paragraph (3.1)
+%   Replay and Store Snapshot resync                  C&C recovery         one line + ref
+%                                                     paragraph (3.1)
+%   Why each tactic was chosen                        Section 2.2.1        ---
+%   All capacity and timing numbers                   Section 2.2.2        quote the number
+%                                                                          (macros.tex numbers
+%                                                                          sheet), cite 2.2.2
+%   Module <-> component mapping                      Section 4            ---
+%   Analytics as a future query client                Section 2.1.1 (one   nowhere else
+%                                                     sentence) + C&C
+%                                                     catalog/connector row
+%
+% Shared terms and the numbers sheet live in macros.tex.
+%
+% Final-document voice: the body never mentions "this draft", "second draft", "the
+% brief asks", slices, owners or instructor direction. The revision table (1.1), the
+% update process (1.8) and the background changes (2.2.4) stay.
+%
+% Scenario IDs and the utility tree stay frozen (scenarios.tex); no new IDs.
 \documentclass[10pt,letterpaper]{article}
 
 % ---- Fonts: TeX Gyre Termes (Times-compatible). No system fonts. -----------------
@@ -135,5 +167,9 @@
 \input{sections/6-1-index}
 \input{sections/6-2-glossary}
 \input{sections/6-3-acronyms}
+
+% ===== Appendix A =================================================================
+\appendix
+\input{sections/A-1-iep-detail}
 
 \end{document}
