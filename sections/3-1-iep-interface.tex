@@ -1,174 +1,49 @@
-% Slice 3, draft 2 (issue #19). Included under the C&C Interfaces subsection.
+% Interface summary; detailed wire contract is in Appendix A.
+\par\noindent
+\begin{minipage}{\linewidth}
 \begingroup
 \small
 \setlength{\parskip}{3pt plus 1pt}
 \setlength{\emergencystretch}{3em}
-\paragraph{\IEP interface specification.}\label{sec:iep}
-\textbf{Purpose and contract.} We define the \CFE's interface for store/\DC
-publishers and runtime subscribers, separating provided operations from required
-services (Bass, Clements, and Kazman 230). Version 2.0 replaces version 1.0's
-family-filter subscriptions and publisher-only acknowledgements; peers must agree
-on version and wire encoding. One ordered stream per source carries both message
-types; subscribers receive their authorized streams and filter locally, without topics.
-The \StoreSnapshot is a separate recovery message, not a stock-change event.
+\paragraph{\IEP interface summary.}\label{sec:iep}
+The \CFE provides six operations to authenticated publishers and subscribers:
+\opPublish submits the next message or an unchanged retry; \opAck confirms durable
+acceptance or application; \opSubscribe opens an authorized source stream;
+\opUnsubscribe removes its delivery obligation; \opReplay requests retained messages;
+and \opResync compares durable positions and identifies missing history.
+One ordered stream per source carries \InventoryEvent and \ShippingOrder messages;
+subscribers filter locally. Appendix~\ref{sec:iep-detail} specifies fields, parameters,
+errors, retry settings and a detailed exchange (Bass, Clements, and Kazman 219, 230).
 
-\textbf{Messages.} Fields are case-sensitive; IDs are nonempty strings compared exactly.
-\begin{description}[nosep,leftmargin=1em,style=nextline]
-\item[\InventoryEvent]
-\texttt{eventId} (globally unique), \texttt{source} (\texttt{store/<id>} or
-\texttt{dc/<id>}), \texttt{product} ID, \texttt{quantityDelta} (nonzero signed
-64-bit stock units: positive adds stock, negative removes it), UTC \texttt{timestamp}
-(\texttt{YYYY-MM-DDThh:mm:ss.sssZ}),
-\texttt{sequence} (persistent positive 64-bit counter, consecutive per source from 1).
-\item[\ShippingOrder]
-Same \texttt{eventId}, \texttt{source}, \texttt{timestamp}, \texttt{sequence}, plus \texttt{orderId}, \texttt{destination}
-(\DC ID), nonempty \texttt{lines} of product IDs and positive 64-bit quantities.
-The store raises it at minimum stock; manager confirmation queues it for
-\ShippingOrderFulfillment. Both types share one source sequence; retries preserve all fields.
-\item[\StoreSnapshot]
-Globally unique \texttt{snapshotId}, authenticated store source, stock per product,
-open shipping orders (every confirmed
-\ShippingOrder the \DC has not acknowledged), and the source sequence position of
-the consistent stock snapshot. Orders retain their identifiers and contents.
-Both master copies replace only that store's figures and resume after this position;
-\ShippingOrderFulfillment receives the orders and ignores duplicates by order ID.
-\item[\Acknowledgement]
-\texttt{kind=accepted}: \CFE returns \texttt{eventId}, \texttt{source}, \texttt{sequence} and
-\texttt{acceptedThrough} (highest contiguous persisted sequence, or accepted snapshot boundary).
-Snapshot acceptance returns \texttt{snapshotId} instead of \texttt{eventId}.
-\texttt{kind=applied}: subscriber sends \texttt{subscriptionId}, \texttt{source},
-\texttt{appliedThrough}: every message through and including that sequence is
-durably processed or locally ignored for this source.
-\item[Subscription]
-\texttt{subscriberId} (authenticated identity), \texttt{subscriptionId} (\CFE-assigned),
-\texttt{sourceFilter} (exact source or \texttt{*} within authorization).
-The registry stores acknowledged delivery positions per subscription/source.
-\end{description}
+\textbf{Positions and acknowledgements.} A \emph{position} is the highest source
+sequence number up to which every message has been handled. The \emph{accepted
+position} records how far the \CFE has stored everything; an \emph{applied position}
+records how far a subscriber has processed everything, including messages it locally
+ignores. The \CFE persists a message, its identity and accepted position before
+acknowledging it. Subscribers persist effects, duplicate-detection state and applied
+position before acknowledging. Positions advance cumulatively and never move backwards.
 
-\textbf{Operations.} Contracts state inputs, conditions and effects (Bass, Clements,
-and Kazman 219). All requests require authenticated version-2.0 sessions; \texttt{?}
-marks optional fields. Errors are consolidated below.
-\begin{description}[nosep,leftmargin=1em,style=nextline]
-\item[\opPublish\texttt{(message)}]
-Authorized source submits its next message, or an identical retry. The \CFE
-atomically persists message, identity and position before \opAck and fan-out.
-Retries matching retained identity records receive acknowledgement without another
-entry; expired identity records require \opResync, not reacceptance. Rejection never advances position.
-\item[\opAck\texttt{(acknowledgement)}]
-\texttt{accepted} requires durable \CFE acceptance; the publisher saves the maximum
-of its position and \texttt{acceptedThrough} before pruning. The \Outbox owns this
-position for a store; the \DCAgent owns its source's position.
-For an owned active subscription, \texttt{applied} durably advances the \CFE's cursor,
-never backwards or beyond the contiguous position sent to that subscription
-(a delivered recovery snapshot covers its missing sequence range).
-\item[\opSubscribe\texttt{(subscriberId, sourceFilter)}]
-Provisioned client opens an authorized receive channel. Persist/return subscription
-and \texttt{startAfter}, per-source accepted positions (zero if empty), initializing
-its cursors there. Live delivery follows; older history requires replay while retained.
-Identical active requests return the same record. Disconnecting does not unsubscribe.
-\item[\opUnsubscribe\texttt{(subscriberId, subscriptionId)}]
-Owner persistently removes the subscription and its retention obligation; in-flight
-delivery may finish. Retries succeed while removal records remain; logs are unchanged.
-\item[\opReplay\texttt{(role, source, afterSequence, subscriptionId?, messages?)}]
-Cursor is nonnegative/exclusive. Publisher sends ordered retained messages after its
-saved position; each follows \opPublish, with the first failed entry reported.
-Subscriber identifies an owned active subscription, omits messages and supplies its
-durable cursor. Return all subsequent retained messages through a captured high-water
-mark and \texttt{scannedThrough}; live delivery resumes without gaps. Acknowledge
-only after processing/ignoring every returned message. Retries may duplicate delivery.
-\item[\opResync\texttt{(role, source, lastKnownSequence, subscriptionId?)}]
-Authorized peer compares its durable nonnegative position with the returned
-watermarks: \texttt{acceptedThrough} and \texttt{earliestRetained} (first replayable sequence,
-or accepted position plus one), and subscriber \texttt{appliedThrough} when applicable.
-Publisher resync also reports the available \Outbox sequence range, or that it is empty.
-If returned acceptance is at least its saved position, the publisher saves it and retires pending
-messages at or below it, even if their original acknowledgement/identity record
-is unavailable; resend later messages unchanged. If local acknowledgement exceeds
-\CFE acceptance, report recovery required rather than rolling back the cursor.
-Subscriber replays after its local cursor,
-not a higher server cursor. Missing history requires snapshot/backup recovery.
-Store-local rebuilding uses its own log/snapshot and applied/appended positions first.
-Resync itself never resets stock or sequences. If required publisher history is
-missing from the \Outbox, return \texttt{SNAPSHOT\_REQUIRED}; the store submits a
-\StoreSnapshot on the authenticated recovery channel. The \CFE durably records it
-only for that store during snapshot recovery, before acknowledgement and delivery
-to affected subscribers, including both masters
-and \ShippingOrderFulfillment. Install stock and its position atomically, then process
-later events in source order.
-Never roll back a newer applied position or reapply deltas covered by the snapshot;
-still deliver its open orders even when its stock position is already applied.
-Retries preserve the snapshot and order IDs. Resume publishing after its position
-only once the \CFE has durably accepted the recovery boundary.
-\end{description}
+If message 42 fails at a subscriber, its applied position stays at 41 even if 43
+was processed. The \CFE redelivers from 42; the subscriber ignores 43 as a duplicate
+and acknowledges through 43 only after 42 succeeds. Acknowledgements are never split.
+On the publisher side, the \CFE does not accept 43 before 42.
 
-\noindent\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.34\linewidth}>{\raggedright\arraybackslash}X@{}}
-\textbf{Error} & \textbf{Condition / response}\\
-\texttt{INVALID}, \texttt{UNAUTHORIZED} & Bad fields/version or identity/scope; correct request, never advance state.\\
-\texttt{UNAVAILABLE}, \texttt{TIMEOUT}, \texttt{BUSY} & Retry unchanged with capped exponential backoff/jitter; \texttt{BUSY} supplies positive \texttt{retryAfterMs}. Timeout leaves outcome uncertain.\\
-\texttt{OUT\_OF\_ORDER}, \texttt{CONFLICT} & Publish/replay gap (returns expected sequence) or changed ID/sequence reuse; replay missing messages or correct conflict.\\
-\texttt{UNKNOWN\_PRODUCT} & Publish/replay references an unknown product.\\
-\texttt{UNKNOWN\_SUBSCRIBER}, \texttt{UNKNOWN\_SUBSCRIPTION} & Unprovisioned client or absent subscription/removal record; provision or correct ID.\\
-\texttt{INVALID\_CURSOR} & Subscriber position exceeds accepted/sent history. Publisher-ahead positions require resync.\\
-\texttt{SNAPSHOT\_REQUIRED} & Required publisher history is missing; submit a consistent \StoreSnapshot, then resume after its accepted position.\\
-\texttt{HISTORY\_EXPIRED}, \texttt{RECOVERY\_REQUIRED} & Missing history/identity: publisher reconciles durable acceptance with \opResync; subscriber restores consistent state if required replay history is unavailable. Never reaccept an unverifiable old message.\\
-\end{tabularx}
+\textbf{Retention and recovery.} The \Outbox saves the accepted position before
+pruning acknowledged entries; separate local recovery history remains intact.
+The \CFE prunes a message only after every active subscription covering it has
+acknowledged through its sequence, with no extra retention window. New subscriptions
+start after the current accepted position; disconnected subscriptions retain their
+obligations. With no relevant subscriptions, accepted messages may be pruned immediately.
+Delivery is at least once under eventual connectivity, retry, capacity and recoverable
+storage. When the store buffer fills, sales still commit locally and advance the
+sequence, but no new event is queued; reconnect uses a \StoreSnapshot.
+Local transactions, unchanged retries, replay and snapshot recovery are explained in
+Section~\ref{sec:cc-view}.
 
-\textbf{Delivery, retention and security.} Restore existing logs, identity records,
-source/subscription positions and registry before serving; initialize empty state only for a new source/service.
-One logical publisher per source prevents concurrent sequence allocation; only a store
-publishes its own orders. Local inventory, sequence and \Outbox append commit atomically;
-subscribers likewise commit effects, deduplication and cursors. Subscribe before receiving.
-Transient retry differs from invalid-input correction (Bass, Clements, and Kazman 228).
-Never discard unacknowledged messages. \Outbox pruning follows saved \CFE acceptance,
-without deleting separate local recovery history. The \CFE prunes only after every
-active subscription covering that source and message has acknowledged through its
-sequence (inclusively), with no extra retention window. Without relevant subscriptions,
-an accepted message is eligible for pruning immediately; new subscriptions cover
-only positions after \texttt{startAfter}. Disconnected subscriptions pin unread history.
-Acknowledgements follow durable subscriber commits; a failed master copies consistent
-state and positions from the surviving master before replay, and a store with missing
-history uses the snapshot path. Stalled clients trigger backpressure, not silent deletion.
-Retain identity records throughout replay/retry history. Isolate slow clients;
-\texttt{BUSY} rejects excess admission, and full Outboxes reject local updates atomically.
-
-Required services are transactional storage/backup, durable registry, subscriber
-checkpoints, UTC timestamps and monotonic timeout clocks. All network \IEP connections,
-including in-\DC peers, use TLS 1.3 with mutual certificates, provisioned trust/revocation
-and source/subscription authorization; in-process calls retain the authenticated
-service identity. Direct database access is restricted to authorized service identities;
-manager-facing queries enforce their assigned scope (\scnref{SEC-1}).
-The \AnalyticsClient is not an \IEP subscriber: it uses only the read-only
-\InventoryQuery (Table~\ref{tab:cc-connectors}). Network query connections, including
-in-\DC connections and failover, use TLS 1.3 with mutual certificates; the interface
-authorizes and rate-limits each client. Analytics cannot publish or modify stock/orders.
-
-\textbf{Limits and rationale.} Required live load is 100 events/s/store for ten stores;
-decided catch-up capacity is 2{,}000/s per recovering store while live sales continue.
-Provision additional \DC/fan-out capacity, 1--100-message batches and declared client
-limits. Proposed, unmeasured 95th-percentile targets are 1 second to acceptance and
-2 seconds to first delivery at healthy live load within client limits, excluding
-processing/backlog. At-least-once delivery assumes eventual connectivity, retry,
-capacity and recoverable storage. Queues isolate WAN failures and slow clients
-(Bass, Clements, and Kazman 224), at the cost of eventual consistency and duplicate tracking.
-
-\textbf{Examples.} Normal: a sale atomically changes local stock and queues
-\texttt{e41} for \texttt{store/17}, sequence 41. \opPublish persists it; \opAck
-advances Outbox acceptance to 41; fan-out follows; subscribers commit and acknowledge
-\texttt{appliedThrough=41}. A confirmed order uses the next source sequence.
-Outage: buffer 42--43 locally; after reconnect, \opResync returns accepted 41.
-Publisher \opReplay sends 42--43 for persistence/acknowledgement/fan-out. A crashed
-subscriber instead compares watermarks and replays after its local applied cursor;
-identical retries are harmless. CFE pruning waits only for every required durable cursor.
-
-\begin{sloppypar}
-\textbf{Coverage.} \scnref{AV-1}, \scnref{AV-2}, \scnref{TEST-1}: durable retry,
-\opPublish and \opAck; \scnref{AV-3}, \scnref{TEST-2}: cursors,
-\opReplay and \opResync (deployment tests measure failover).
-\scnref{PERF-1}, \scnref{PERF-2}, \scnref{PERF-4}, \scnref{SCAL-1}: capacity/backpressure.
-\scnref{SCAL-2}, \scnref{MOD-1}, \scnref{INT-2}: runtime subscriptions;
-\scnref{MOD-2}: local family filtering; \scnref{INT-1}: read-only analytics.
-\scnref{SEC-1}: storage access; \scnref{SEC-2}: mutual TLS; \scnref{SEC-3}: authorization.
-\scnref{USE-1}: store-confirmed orders; UI training/report outcomes
-(\scnref{USE-1}, \scnref{USE-2}, \scnref{PERF-3}) remain application responsibilities.
-\end{sloppypar}
+\textbf{Admission and security.} Total admission is capped at \AdmissionBudget,
+live events first; each recovering store is limited to \RecoveryCap. Excess replay
+gets \texttt{BUSY} with a retry delay (Section~\ref{sec:analysis-results}).
+Network sessions use TLS 1.3 with mutual certificates and source/subscription
+authorization (\scnref{SEC-2}, \scnref{SEC-3}).
 \endgroup
+\end{minipage}
