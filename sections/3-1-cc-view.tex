@@ -195,8 +195,9 @@ the sequence, but the \Outbox queues no new event. On reconnect the \Outbox runs
 (\scnref{AV-2}, \scnref{TEST-1}). After overflow mode the store also sends its
 \StoreSnapshot (see store recovery below), so the sales made in overflow mode still reach
 the central figures. When many stores reconnect at once, the \CFE admits at most \AdmissionBudget in total.
-Live events go first, and the recovering stores share the rest, at most \RecoveryCap per
-recovering store. Each store starts its replay after a random delay, and the \CFE answers
+Live events that are next in their source's sequence go first, so a recovering store's
+new sales still follow its backlog. The recovering stores share the rest, each at most
+\RecoveryCap for live traffic and replay combined. Each store starts its replay after a random delay, and the \CFE answers
 excess replay with \texttt{BUSY} and a retry delay (\scnref{PERF-4}).
 
 \emph{Master failover.} Both inventory copies are built from the per-source event log,
