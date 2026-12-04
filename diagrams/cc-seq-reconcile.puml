@@ -28,7 +28,7 @@ OB -> CFE : resync [secure]
 alt history complete (normal path)
   OB -> CFE : replay from last acknowledged
   CFE --> OB : BUSY + retry delay
-  note over CFE, SMI : admission budget: 5,000 events/s in total,\nlive first; at most 2,000 events/s per\nrecovering store; random start delay;\nBUSY + retry delay for excess replay
+  note over CFE, SMI : admission budget: 5,000 events/s in total,\nlive first (within each store's order); at most 2,000 events/s per\nrecovering store; random start delay;\nBUSY + retry delay for excess replay
 else history missing
   opt after overflow mode
     OB -> CFE : replay all the Outbox holds
@@ -37,6 +37,7 @@ else history missing
   SA -> CFE : Store Snapshot
   CFE -> CMI : replace figures
   CFE -> SMI : replace the store's figures (both masters)
+  note over CFE, SMI : the snapshot's open shipping orders also go to\nShipping-Order Fulfillment, which ignores an order\nit already holds (by order ID)
 end
 
 == Master failure ==
