@@ -8,6 +8,7 @@
 %
 % Contents:
 %   * one command per element (roman type, trailing \xspace) via \newelement
+%   * the shared terms (comment only) and the numbers sheet (one macro per figure)
 %   * one command per Inventory Exchange Protocol operation (typewriter) via \newop
 %   * the qascenario macro: a six-part scenario as a boxed table
 %   * the tacticstable environment and \tacticrow row macro
@@ -40,6 +41,85 @@
 \newelement{POSAdapter}{POS Adapter}
 \newelement{DC}{DC}
 \newelement{Store}{Store}
+\newelement{LeaseMonitor}{Lease Monitor}% on the Second DC host; grants the master's lease, promotes the standby
+
+% ---- Terms -----------------------------------------------------------------------
+% Every section uses these words with these meanings. Use "position" in prose; do
+% not use "cursor" or "watermark". The glossary entries for these terms
+% (sections/6-2-glossary.tex) follow these definitions.
+%   position            the highest source sequence number up to which every message
+%                       has been handled.
+%   accepted position   the position up to which the Communications Front-End has
+%                       stored everything.
+%   applied position    the position up to which a subscriber has processed everything.
+%   lease               the time-limited right of the active master to serve inventory
+%                       queries; granted by the Lease Monitor, renewed by each
+%                       heartbeat, and lapsing when not renewed.
+%   heartbeat           the message the active master sends to the Lease Monitor at a
+%                       fixed interval; each heartbeat also renews the master's lease.
+%   Lease Monitor       the element on the Second DC host that records heartbeats,
+%                       grants the master's lease and, after the lease expires,
+%                       promotes the standby.
+%   missing history     events the central system needs to bring its copy of a
+%                       store's figures up to date but the store can no longer
+%                       replay (lost local history, or overflow mode);
+%                       repaired by the store sending its Store Snapshot.
+%   overflow mode       the store state when its one-day buffer is full: sales still
+%                       commit to the store inventory in one local transaction and
+%                       advance the sequence, but no new event is queued; on reconnect
+%                       the store sends its Store Snapshot.
+%   compensating event  a new event that reverses the effect of an earlier one (for
+%                       example a voided line adds the stock back); an event already
+%                       recorded is never changed or withdrawn.
+
+% ---- Numbers sheet ---------------------------------------------------------------
+% Figures that more than one section quotes are printed through these macros so
+% that all sections quote identical values. The figures are explained once, in Section 2.2.2;
+% elsewhere quote the macro and cite that section.
+%   * 100 inventory events/s per store at peak; 1,000/s live at the DC for ten stores.
+%   * Store buffer: one day at peak = 8,640,000 events (about 2.2 GB at an assumed
+%     256 bytes per stored event); replaying a full buffer takes about 76 minutes at
+%     2,000 events/s, net of the store's 100/s live traffic (8.64 M / 1,900/s). Beyond one day: overflow mode, then Store Snapshot on reconnect.
+%   * Central admission budget: 5,000 events/s in total, live events first, each
+%     recovering store capped at 2,000 events/s. Ten stores after a 30-minute DC-side
+%     outage (1.8 M events) catch up in about 7.5 minutes, net of
+%     the 1,000/s live traffic (1.8 M / 4,000/s); 4,000/s is the minimum for PERF-4's
+%     10 minutes.
+%   * PERF-2: 95th percentile 1 s acceptance / 5 s processed by every required
+%     consumer; maximum 10 s / 30 s in normal operation without injected faults.
+%   * AV-2 worst case after a 30-minute outage: 30 + 10 = 40 minutes.
+%   * Failover: heartbeat every 2 s, lease 10 s, worst case about 17 s (lease + 1 s
+%     margin + 1 s promotion + 5 s client switch), inside AV-3's 30 s.
+%   * DC sizing: provisioned for ten stores from the start --- 1,000 live events/s,
+%     5,000/s during recovery, about 25,000 deliveries/s across five subscribers.
+% Each macro prints the figure with its unit and a trailing \xspace, like the
+% element names: "\BufferEvents of history" and "\LeaseLength." both space correctly.
+% Approximate figures carry no "about": write the hedge in the sentence
+% ("about \BufferReplay", "at most \FailoverWorstCase").
+\newcommand{\StorePeakRate}{100 events/s\xspace}
+\newcommand{\DCLiveRate}{1{,}000 events/s\xspace}
+\newcommand{\EventSize}{256 bytes\xspace}
+\newcommand{\BufferDays}{one day\xspace}
+\newcommand{\BufferEvents}{8{,}640{,}000 events\xspace}
+\newcommand{\BufferSize}{2.2~GB\xspace}
+\newcommand{\BufferReplay}{76 minutes\xspace}
+\newcommand{\AdmissionBudget}{5{,}000 events/s\xspace}
+\newcommand{\RecoveryCap}{2{,}000 events/s\xspace}% per recovering store: say so in the sentence
+\newcommand{\OutageLength}{30 minutes\xspace}
+\newcommand{\OutageBacklog}{1.8 million events\xspace}
+\newcommand{\TenStoreCatchup}{7.5 minutes\xspace}
+\newcommand{\CatchupTarget}{10 minutes\xspace}% PERF-4
+\newcommand{\AdmissionMinimum}{4{,}000 events/s\xspace}
+\newcommand{\PerfTwoAccept}{1~s\xspace}
+\newcommand{\PerfTwoProcessed}{5~s\xspace}
+\newcommand{\PerfTwoMaxAccept}{10~s\xspace}
+\newcommand{\PerfTwoMaxProcessed}{30~s\xspace}
+\newcommand{\AvTwoWorstCase}{40 minutes\xspace}
+\newcommand{\HeartbeatInterval}{2~s\xspace}
+\newcommand{\LeaseLength}{10~s\xspace}
+\newcommand{\FailoverWorstCase}{17~s\xspace}
+\newcommand{\FailoverBound}{30~s\xspace}% AV-3
+\newcommand{\DCDeliveries}{25{,}000 deliveries/s\xspace}
 
 % ---- Operation-name helper -------------------------------------------------------
 % \newop{CSname}{printed}  defines \CSname -> \texttt{printed}<xspace>.

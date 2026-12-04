@@ -44,7 +44,7 @@ components of the Components-and-Connectors view (Table~\ref{tab:cc-components})
 realises. Every runtime component and data store is realised by exactly one module; the Common module
 realises none, being shared code rather than a running element. The \StandbyMaster is a
 second running instance of the \CentralMasterInventory sub-module, so it adds no module.
-The external \AnalyticsClient is not a module of ours: it reads through the \InventoryQuery
+The \AnalyticsClient is not a module of ours: it reads through the \InventoryQuery
 of the \CentralMasterInventory, shown outside the four modules in
 Figure~\ref{fig:module-decomposition}.
 
@@ -89,7 +89,7 @@ Every association carries multiplicities.
 \emph{Is-part-of} is the nesting in Figure~\ref{fig:module-decomposition}: each sub-module
 is part of its subsystem. \emph{Uses} is the six dashed arrows: the Store Subsystem, the
 \CFE and the Distribution Center Subsystem each use the Common Domain Model; the Store and
-Distribution Center subsystems additionally use the \IEP library; and the external
+Distribution Center subsystems additionally use the \IEP library; and the
 \AnalyticsClient uses the read-only \InventoryQuery of the \CentralMasterInventory. No
 other module-to-module dependency exists.
 
@@ -116,7 +116,7 @@ behavior are documented in the Components-and-Connectors view (Section~\ref{sec:
 \subsubsection{Context diagram}
 The module view shares the system boundary of the key view, fixed by the context diagram
 of the Components-and-Connectors view (Figure~\ref{fig:cc-context}) and not repeated here;
-the external POS system is reached only through the \POSAdapter module, and the external
+the external POS system is reached only through the \POSAdapter module, and the
 \AnalyticsClient reaches the system only through the \InventoryQuery.
 
 \subsubsection{Variability mechanisms}
