@@ -1,6 +1,6 @@
 @startuml
 ' Context diagram at the level of the Components-and-Connectors view.
-' Authored in Slice 2. Renders through scripts/render-diagrams.sh.
+' Renders through scripts/render-diagrams.sh.
 !include style.puml
 title Components-and-Connectors view: context diagram
 
