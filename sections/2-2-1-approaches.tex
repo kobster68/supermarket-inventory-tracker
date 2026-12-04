@@ -3,247 +3,145 @@
 \subsubsection{Architectural Approaches}
 \label{sec:approaches}
 
-The \POSAdapter translates sales for the \StoreAgent, which commits inventory,
-source sequence and \Outbox event together in one local transaction: Transactions (Bass, Clements,
-and Kazman 61). The \Outbox retries committed events with unchanged IDs until
-acknowledged: Retry (60). Escalation retains undelivered records.
+Transactions (Bass, Clements, and Kazman 61) keep each stock update and its
+recovery records consistent if the store crashes. The store commits the sale
+locally, so it can keep recording sales when the WAN link is down.
 
-The \CFE atomically persists each message, its identity and source position before
-returning an \texttt{accepted} \Acknowledgement and distributing it to subscribers.
-A known retry receives another acknowledgement without a second log entry.
-A \StoreAgent raises a
-\ShippingOrder when stock reaches its configured minimum; the store manager confirms
-it before the \Outbox queues it for delivery. \ShippingOrderFulfillment receives the
-confirmed order and presents it to the \DC manager for fulfilment. When dispatch
-changes warehouse stock, the \DCAgent publishes an \InventoryEvent through the
-\CFE for \CentralMasterInventory to apply.
+Retry (60) lets the store resend a queued event if the event or its
+acknowledgement is lost. Receivers use the original event ID and durable
+processing records to avoid applying a change twice. See Section~\ref{sec:cc-view}
+for the event flow and Section~\ref{sec:iep} for what each acknowledgement confirms.
 
-The Publish-Subscribe pattern (Bass, Clements, and Kazman 129--130) uses the \CFE
-as its event bus and realises Use an intermediary (107; 123). The \IEP and
-message definitions form a shared local standard: Adhere to standards (107).
-The publisher saves
-\texttt{acceptedThrough} before pruning its \Outbox. Each subscriber sends cumulative
-\texttt{appliedThrough} only after its effects, duplicate records and cursor commit
-together; irrelevant messages still advance its durable processing position.
+We use Publish-Subscribe (Bass, Clements, and Kazman 129--130) so stores can
+publish events without knowing which clients receive them. The \CFE distributes
+events and can take on new subscribers without changes to the publishers. This
+applies Use an intermediary (107). The \IEP gives publishers and subscribers
+common message formats and delivery rules, applying Adhere to standards (107).
 
-The future \AnalyticsClient uses the active master's \InventoryQuery through the
-Client-Server pattern (Bass, Clements, and Kazman 126--127). Authorize actors (174)
-restricts each client's data scope, while Limit access (174) restricts analytics
-access to the read-only query interface. Request-rate limits control query load.
-Analytics queries compete with reports and event processing, so capacity tests must
-include them.
+The Client-Server pattern (Bass, Clements, and Kazman 126--127) lets query clients
+read from the active master through the \InventoryQuery (Section~\ref{sec:cc-view}).
 
 \paragraph{Routing and retention.}
-Subscriptions select authorized source streams; consumers filter locally. Dropping
-family topics avoids maintaining routing when product-family membership changes,
-but increases fan-out, network traffic and client filtering. Consumers acknowledge
-their progress even through messages they ignore.
-The \CFE may prune a message once every relevant active subscription acknowledges
-through its sequence (Section~\ref{sec:iep}). This is safe because acknowledgements
-follow durable subscriber commits, a failed master rebuilds from the \StandbyMaster,
-and missing store history uses a \StoreSnapshot. With no relevant subscription, a
-message is eligible for pruning upon durable acceptance. Disconnected subscriptions
-still pin unread history, and slow consumers increase storage and can delay publishers
-through backpressure.
+The \CFE routes events by source. Subscribers filter the events they receive,
+so changes in product family membership require no change to central routing.
+Subscribers receive more events and must check which ones they need.
+
+Keeping events until the required subscribers acknowledge them gives a slow or
+disconnected subscriber time to catch up. Unread events use more storage and can
+delay acceptance of new events. See Section~\ref{sec:iep} for acknowledgement
+and pruning rules.
 
 \paragraph{Alternatives and trade-offs.}
-Synchronous \DC confirmation would make local updates depend on the WAN.
-Local commitment and asynchronous forwarding remove that dependency; central fan-out
-avoids a full broker per store. Costs are queues, retries and temporary central
-staleness. Delivery assumes recoverable records, sufficient capacity and eventual reconnection.
+Waiting for \DC confirmation before recording a sale would make local sales
+depend on the WAN. The \CFE handles subscriber delivery, so each store only
+queues and sends its own events. Queues use storage, retries add network traffic,
+and central stock can fall behind during an outage. Delivery depends on
+recoverable records, sufficient capacity and eventual reconnection.
 
 \paragraph{Recovery decisions.}
-The C\&C and Allocation views (Sections~\ref{sec:cc-view} and~\ref{sec:allocation-view})
-select supervised \StoreAgent restart and rebuild from its local log/snapshot,
-preserved separately from pruned \Outbox transmissions. Failure detection through
-restored access must meet the 30-minute local-outage limit.
+Escalating restart (60--61) lets the store restore local access after a process
+crash. A supervised restart rebuilds inventory from the store's durable log,
+which remains available after the \Outbox releases acknowledged events.
 
-For \scnref{AV-1}, replay remains the normal recovery path after any WAN outage length
-while the required history survives. If history is missing, State resynchronization
-(60) uses a consistent \StoreSnapshot: stock, confirmed orders not yet acknowledged
-by the \DC, and the source sequence position. Both masters replace only that store's
-stock and position atomically, then process later events without reapplying covered
-deltas. \ShippingOrderFulfillment receives the open orders with unchanged IDs for
-duplicate detection (Section~\ref{sec:iep}). This restores current state, not the
-missing event history. Snapshot transfer and reconciliation add recovery work.
+For \scnref{AV-1}, replay delivers individual events when the required history
+is available. State resynchronization (60) uses a \StoreSnapshot to restore
+central stock figures and carry open shipping orders when that history is missing.
+This adds transfer and reconciliation work. The snapshot preserves current stock
+figures while the individual events from the missing period remain unavailable
+for central replay.
 
-For \scnref{AV-3}, Active redundancy (hot spare, 66--67) realises the Redundant spare
-tactic (59). The \StandbyMaster runs on a second \DC host with its own database and
-\CFE subscription. Both masters process the same events and commit inventory,
-duplicate records and applied positions together. Heartbeats (57) detect failure.
-Only the master holding the lease serves \InventoryQuery requests: it stops serving
-if renewal fails, and the standby takes over only after lease expiry.
-The \CFE continues accepting events during a master process failure.
-The failed copy restores consistent state and per-source positions from the surviving
-master, replays later events and rejoins as standby. This state resynchronization (60)
-restores redundancy while the surviving master serves queries.
+For \scnref{AV-3}, the Redundant spare tactic (59) uses Active redundancy
+(hot spare, 66--67). Keeping the \StandbyMaster current lets queries resume
+without waiting for a rebuild. Heartbeat (57) helps detect a failed master,
+and the lease limits query service to one master at a time. This requires a
+second host and database, extra event processing, and coordination during
+takeover. If the primary \DC host fails, central acceptance still pauses
+until the \CFE recovers.
 
-Costs include a second host/database, another event delivery and processing path,
-failure detection, lease coordination and state transfer. The standby protects the
-master only. Failure of the primary \DC host also stops its \CFE and client services,
-so new central updates wait for their recovery. Host or storage recovery requires
-surviving durable state.
-\opResync compares durable positions before replay: expired identities require
-reconciliation; missing history requires a consistent snapshot/backup.
-Recovery never resets stock or reuses source sequences.
+See Section~\ref{sec:cc-view} for restart, resynchronization and takeover.
+Section~\ref{sec:analysis-results} gives the recovery estimates.
 
 \paragraph{Scenario tactics and patterns.}
-The tables map every scenario to mechanisms and costs. Tactic page numbers refer to
-Bass, Clements, and Kazman, fourth edition. The (H,M) mechanisms are selected in the
-named views; capacity and recovery figures remain targets to validate. Other rows
-marked \emph{proposed} or \emph{options} identify remaining refinements.
+The tables link each scenario to its tactics, patterns and trade-offs.
+Tactic page numbers refer to the fourth edition of Bass, Clements, and Kazman.
+Section~\ref{sec:analysis-results} gives sizing and timing targets.
 
 \begingroup
 \footnotesize
 \setlength{\tabcolsep}{3pt}
-\renewcommand{\arraystretch}{1.0}
-\noindent\textbf{Named patterns and supporting tactics.}\par
+\renewcommand{\arraystretch}{1.12}
+\noindent\textbf{Availability and performance.}\par\nopagebreak[4]
 \noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.28\linewidth}|>{\raggedright\arraybackslash}p{0.23\linewidth}|>{\raggedright\arraybackslash}X|}
+\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.15\linewidth}|>{\raggedright\arraybackslash}p{0.29\linewidth}|>{\raggedright\arraybackslash}X|}
 \hline
-\textbf{Scenarios} & \textbf{Pattern and source} & \textbf{Supporting tactic / realisation}\\\hline
-\scnref{AV-2}, \scnref{PERF-2}, \scnref{SCAL-2}, \scnref{MOD-1}, \scnref{INT-2}
-& Publish-Subscribe (Bass et al. 129--130)
-& Use an intermediary: the \CFE event bus separates publishers and subscribers, including subscribing clients in \scnref{MOD-1} (Section~\ref{sec:cc-view}). Fan-out adds central work and dependency.\\\hline
-\scnref{INT-1}, \scnref{MOD-1}
-& Client-Server (Bass et al. 126--127)
-& Encapsulate: \InventoryQuery separates query clients from master-inventory implementation. Authorized, rate-limited queries add server work (Section~\ref{sec:cc-view}).\\\hline
+\textbf{Scenarios} & \textbf{Tactics and patterns} & \textbf{Design and trade-offs}\\\hline
+\scnref{AV-1}
+& Graceful degradation (60), State resynchronization, Escalating restart
+& The store keeps working through WAN outages and recovers after a local process failure. Local storage still limits operation (Section~\ref{sec:cc-view}).\\\hline
+\scnref{AV-2}
+& Transactions, Retry, Publish-Subscribe
+& Local transactions and retries with the original event ID protect queued sales. Durable records and duplicate checks add work (Sections~\ref{sec:cc-view} and~\ref{sec:iep}).\\\hline
 \scnref{AV-3}
-& Active redundancy (hot spare, Bass et al. 66--67)
-& Redundant spare: the \StandbyMaster on a second \DC host processes the same events through its own subscription. Lease-controlled query failover adds a second database and coordination work (Section~\ref{sec:cc-view}).\\\hline
-\scnref{MOD-2}, \scnref{PERF-3}
-& Composite (Gamma et al. 163)
-& Encapsulate: Composite covers Common's family hierarchy only. Separate many-to-many membership lets products join several families. \texttt{ProductFamily.totalValue()} counts each product once per family (Figure~\ref{fig:domain-model}).\\\hline
+& Redundant spare, Heartbeat, Transactions, Active redundancy
+& A hot standby speeds query recovery and adds a second database, extra event processing and lease coordination (Section~\ref{sec:cc-view}).\\\hline
+\scnref{PERF-1}, \scnref{PERF-2}
+& Introduce concurrency (141), Bound queue sizes (142), Publish-Subscribe
+& Local updates overlap with delivery, and subscribers process events independently. Admission limits control queue growth but can delay publishers (Section~\ref{sec:iep}).\\\hline
+\scnref{PERF-3}, \scnref{MOD-2}
+& Increase efficiency of resource usage (141), Encapsulate (106), Composite (Gamma et al. 163)
+& Composite models the family hierarchy. Separate product memberships allow one count per product in a family report. Proposed indexes speed queries and cost storage and update work (Figure~\ref{fig:domain-model}).\\\hline
+\scnref{PERF-4}
+& Introduce concurrency, Increase resources (141)
+& Recovering stores share a central admission budget while live sales continue. Replay adds network and processing load (Section~\ref{sec:analysis-results}).\\\hline
 \end{tabularx}
 
-\par\medskip\noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.09\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.20\linewidth}|}
-\hline
-\textbf{ID} & \textbf{Tactic (4e, page)} & \textbf{Mechanism / view} & \textbf{Cost}\\\hline
-\tacticrow{\scnref{AV-1}}
-  {Graceful degradation; State resynchronization (60); Escalating restart (60--61)}
-  {Local inventory and \Outbox buffering; replay after reconnect, or \StoreSnapshot if required history is missing. Supervised local rebuild handles store failure (Sections~\ref{sec:cc-view}, \ref{sec:allocation-view}).}
-  {Central state lags; finite storage limits disconnected updates. Snapshot transfer and reconciliation add recovery work.}
-\tacticrow{\scnref{AV-2}}
-  {Transactions (61); Retry (60)}
-  {Same-ID retries; atomic state/progress; publisher \texttt{accepted} and subscriber cumulative \texttt{applied} acks (Section~\ref{sec:iep}).}
-  {Persistence and duplicate tracking. Slow or disconnected subscriptions retain unread history.}
-\tacticrow{\scnref{AV-3}}
-  {Redundant spare (59); Heartbeat (57); Transactions (61)}
-  {Hot spare on a second \DC host with its own subscription and atomic state/cursors. Lease-controlled failover serves queries while the failed copy restores state and replays (Sections~\ref{sec:cc-view}, \ref{sec:allocation-view}).}
-  {Second host/database and processing path, detection and lease coordination. State transfer adds load; a lagging subscription pins history.}
-\end{tabularx}\par\medskip
-
+\par\medskip
+\noindent\textbf{Access, growth and use.}\par\nopagebreak[4]
 \noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.09\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.20\linewidth}|}
+\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.15\linewidth}|>{\raggedright\arraybackslash}p{0.29\linewidth}|>{\raggedright\arraybackslash}X|}
 \hline
-\textbf{ID} & \textbf{Tactic (4e, page)} & \textbf{Mechanism / view} & \textbf{Cost}\\\hline
-\tacticrow{\scnref{PERF-1}}
-  {Introduce concurrency (141); Bound queue sizes (142)}
-  {One local transaction commits each update and outgoing event while ordered transmission overlaps. Admission limits protect capacity. \scnref{PERF-4} covers the post-outage surge (Sections~\ref{sec:cc-view}, \ref{sec:iep}).}
-  {Coordination and storage overhead; validate 100 events per second and one-second local updates at peak load. Measure replay's effect on live work.}
-\tacticrow{\scnref{PERF-2}}
-  {Introduce concurrency (141); Bound queue sizes (142)}
-  {Independent consumer delivery; bounded admission returns \texttt{BUSY} while publishers retain pending events (Section~\ref{sec:iep}).}
-  {Contention and backpressure; recovery needs spare capacity.}
-\tacticrow{\scnref{PERF-3}}
-  {Increase efficiency of resource usage (141)}
-  {Proposed indexes support inventory queries. \texttt{ProductFamily.totalValue()} walks sub-families and counts each product once per family (Figure~\ref{fig:domain-model}).}
-  {Index maintenance and storage, plus distinct-product tracking during traversal.}
-\tacticrow{\scnref{PERF-4}}
-  {Introduce concurrency; Increase resources (141)}
-  {Size \Outbox buffering in days; 180{,}000 events is the 30-minute test backlog. Selected capacity is 2{,}000 combined live/replay events per second per recovering store (Section~\ref{sec:analysis-results}).}
-  {Storage and WAN/\DC headroom; replay competes with live work. Longer outages increase catch-up time.}
-\end{tabularx}\par\medskip
-
-\noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.09\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.20\linewidth}|}
-\hline
-\textbf{ID} & \textbf{Tactic (4e, page)} & \textbf{Mechanism / view} & \textbf{Cost}\\\hline
-\tacticrow{\scnref{SEC-1}}
-  {Authenticate actors; Authorize actors (174)}
-  {Options for manager/agent identities, inventory access checks and restricted database accounts.}
-  {Identity infrastructure and permission administration.}
-\tacticrow{\scnref{SEC-2}}
-  {Encrypt data (175); Verify message integrity (174); Authenticate actors (174)}
-  {Store--\DC \IEP uses TLS 1.3 and mutual certificates with provisioned trust (Sections~\ref{sec:cc-view}, \ref{sec:allocation-view}).}
-  {Certificate provisioning/revocation and cryptographic overhead.}
-\tacticrow{\scnref{SEC-3}}
-  {Authorize actors (174)}
-  {Proposed operation and inventory-scope checks in \StoreAgent and \CentralMasterInventory access paths.}
-  {Accurate scope assignments and consistent enforcement.}
-\tacticrow{\scnref{SCAL-1}}
-  {Defer binding (configuration time, 124--125)}
-  {One configuration entry and one provisioned store identity per new store, with its \StoreAgent instance and certificates (Sections~\ref{sec:cc-view}, \ref{sec:allocation-view}).}
-  {Provisioning work; central throughput needs separate validation.}
-\tacticrow{\scnref{SCAL-2}}
-  {Use an intermediary (107)}
-  {\CFE registers conforming subscribers through \opSubscribe at runtime.}
-  {Each client adds distribution work and possible backlog.}
-\end{tabularx}\par\medskip
-
-\noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.09\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.20\linewidth}|}
-\hline
-\textbf{ID} & \textbf{Tactic (4e, page)} & \textbf{Mechanism / view} & \textbf{Cost}\\\hline
-\tacticrow{\scnref{USE-1}}
-  {Maintain task model (201)}
-  {Order context and confirmation through \StoreAgent before \Outbox publication.}
-  {Interaction-state logic; validate the minimal-training criterion.}
-\tacticrow{\scnref{USE-2}}
-  {Maintain task model (201)}
-  {Proposed \ReportingClient guidance based on report type, inputs and scope.}
-  {Per-report interaction logic and user evaluation.}
-\end{tabularx}\par\medskip
-
-\noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.09\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.20\linewidth}|}
-\hline
-\textbf{ID} & \textbf{Tactic (4e, page)} & \textbf{Mechanism / view} & \textbf{Cost}\\\hline
-\tacticrow{\scnref{MOD-1}}
-  {Use an intermediary (107; 123); Encapsulate (106; 123)}
-  {New subscribers use \IEP. Query clients use \InventoryQuery. Both use existing interfaces without code changes to existing components.}
-  {Contract compatibility, identity provisioning and added delivery or query load.}
-\tacticrow{\scnref{MOD-2}}
-  {Encapsulate (106; 123)}
-  {Common's family Composite uses \texttt{ProductFamily.totalValue()} to traverse sub-families and count each product once per family (Figure~\ref{fig:domain-model}).}
-  {Hierarchy validation, cycle checks and distinct-product tracking.}
-\tacticrow{\scnref{INT-1}}
-  {Encapsulate (106; 123); Authorize actors; Limit access (174)}
-  {The future \AnalyticsClient sends authorized, rate-limited read-only requests through \InventoryQuery to the active master (Section~\ref{sec:cc-view}).}
-  {Client identities, data scopes and rate limits need configuration. Queries compete with reports and event processing.}
-\tacticrow{\scnref{INT-2}}
-  {Use an intermediary (107)}
-  {\CFE subscription interface serves a variable number of conforming clients.}
-  {Central dependency and fan-out resource costs.}
-\end{tabularx}\par\medskip
-
-\noindent
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.09\linewidth}|>{\raggedright\arraybackslash}p{0.22\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.20\linewidth}|}
-\hline
-\textbf{ID} & \textbf{Tactic (4e, page)} & \textbf{Mechanism / view} & \textbf{Cost}\\\hline
-\tacticrow{\scnref{TEST-1}}
-  {Specialized interfaces (188); Sandbox (189)}
-  {Proposed isolated test instance with controlled message/acknowledgement loss and observable outcomes.}
-  {Test infrastructure; finite cases support only stated assumptions.}
-\tacticrow{\scnref{TEST-2}}
-  {Specialized interfaces (188); Sandbox (189)}
-  {Proposed isolated test instance with failure injection and timing to usable inventory access.}
-  {Instrumentation overhead; real recovery time must be measured.}
+\textbf{Scenarios} & \textbf{Tactics and patterns} & \textbf{Design and trade-offs}\\\hline
+\scnref{SEC-1}, \scnref{SEC-3}
+& Authenticate actors (174), Authorize actors (174)
+& Restricted database identities limit access. Manager identity and scope checks need refinement and ongoing permission administration.\\\hline
+\scnref{SEC-2}
+& Encrypt data (175), Verify message integrity (174), Authenticate actors
+& Mutual TLS protects store--\DC messages and requires certificate provisioning and renewal (Section~\ref{sec:iep}).\\\hline
+\scnref{SCAL-1}
+& Defer binding to configuration time (124--125)
+& Each new store uses the same software with its own configuration and provisioned identity (Section~\ref{sec:allocation-view}).\\\hline
+\scnref{SCAL-2}, \scnref{INT-2}
+& Use an intermediary, Publish-Subscribe
+& New alerting clients subscribe at runtime. Each subscription adds delivery work and may retain more unread events (Section~\ref{sec:iep}).\\\hline
+\scnref{MOD-1}, \scnref{INT-1}
+& Use an intermediary, Encapsulate, Authorize actors, Limit access (174), Publish-Subscribe, Client-Server
+& \scnref{MOD-1} supports new subscribers and query clients. \scnref{INT-1} uses the read-only query interface. Each client needs an identity and permissions and adds load (Section~\ref{sec:cc-view}).\\\hline
+\scnref{USE-1}, \scnref{USE-2}
+& Maintain task model (201)
+& Order confirmation and proposed guidance on report type and scope help managers complete their tasks. Evaluate both with new managers.\\\hline
+\scnref{TEST-1}, \scnref{TEST-2}
+& Specialized interfaces (188), Sandbox (189)
+& An isolated test instance is proposed for controlled message loss, process crashes and recovery timing. This needs test controls and measurements.\\\hline
 \end{tabularx}\par\medskip
 \endgroup
 
 \paragraph{Validation and remaining risks.}
-The selected recovery, buffering, mutual TLS and store-provisioning mechanisms
-still need timed recovery and load tests. Full \Outbox admission rejects the whole
-local transaction, leaving inventory and its outgoing event unchanged. Central admission
-returns \texttt{BUSY} before accepting excess work (Section~\ref{sec:iep}). Snapshot
-recovery after reconnection does not keep writes available while the buffer is full,
-so a WAN outage that outlasts the store's buffer is a risk to \scnref{AV-1}'s availability.
-Measure \scnref{AV-3}'s 30-second bound from process failure to successful queries
-through the standby, including detection, lease expiry and client switching; the
-heartbeat interval and lease length must fit inside it. Validate standby lag, exclusive query
-ownership during a partition, and consistent state transfer while new events arrive.
-Credential/scope administration, backup restoration and the physical dispatch handoff
-require validation. For \scnref{TEST-2}, measure failure detection through restored local
-inventory access under the deployment's supervised restart and rebuild.
+Test that a store keeps recording sales in overflow mode and that its central
+stock matches local stock after resynchronization (\scnref{AV-1}). Local sales
+still depend on working storage with room for the inventory and recovery log.
+For \scnref{PERF-4}, test all ten stores reconnecting while sales continue.
+Check that every required consumer processes and acknowledges the backlog
+within the recovery target under the shared admission budget
+(Section~\ref{sec:analysis-results}).
+
+For \scnref{AV-3}, test whether the estimated worst case of about
+\FailoverWorstCase holds under load and meets the \FailoverBound target
+(Section~\ref{sec:analysis-results}). Check how far the standby falls behind,
+that only one master serves queries during a network partition, and that state
+transfer stays consistent while new events arrive. If the second \DC host
+fails, a healthy master on the primary host cannot renew its lease and stops
+serving queries when the lease expires (Section~\ref{sec:cc-view}).
+
+Test mutual TLS and store provisioning, permission setup, backup restoration,
+and the physical dispatch handoff. For \scnref{TEST-2}, time local recovery from
+the store process crash through restored inventory access.

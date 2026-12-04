@@ -3,74 +3,119 @@
 \subsubsection{Analysis Results}
 \label{sec:analysis-results}
 
-These workload calculations size the selected design and define test inputs; they
-are not measured performance results.
+These calculations set capacity and timing targets for load and recovery tests.
 
 \paragraph{Local availability.}
-For an observation period \(T\), 99\% availability permits \(0.01T\) downtime
-(Bass et al. 53): an illustrative 30 days permits 432 minutes.
-The observation period and accounting rules require agreement. The separate maximum
-individual local-inventory outage remains 30 minutes; a total budget does not override it.
+Each store must be able to access its local inventory at least 99\% of the time.
+For example, over 30 days, the 1\% downtime allowance is 432 minutes in total
+(Bass et al. 53). Each local inventory outage must also end within 30 minutes.
+A WAN outage counts as local downtime only if the store loses access to its own
+inventory. Agree on the measurement period and how to count downtime before testing.
 
 \paragraph{Store buffer capacity.}
-Size buffering in days: at 100 inventory events per second, \(d\) days of WAN outage
-produce \(B=100\times86{,}400d=8{,}640{,}000d\) inventory events per store.
-The 30-minute \scnref{PERF-4} test produces \(B=180{,}000\) events.
-For persisted event size \(s\), reserve at least \(Bs\) bytes, plus existing queued
-work, confirmed orders, storage overhead and headroom. Separate local recovery
-history also needs space. Choose \(d\) as a provisioning allowance, not a maximum
-outage duration. Finite capacity can still fill, at which point the \IEP rejects local
-updates atomically. A snapshot restores surviving current state after reconnect but
-does not recover lost event-by-event history or extend storage capacity.
+Each store's \Outbox holds \BufferDays of inventory events at \StorePeakRate,
+or \BufferEvents:
+\[
+  B=100\times86{,}400=8{,}640{,}000\,\mathrm{events}.
+\]
+At an assumed \EventSize per stored event, this requires about \BufferSize.
+Allow additional space for existing queued work, confirmed shipping orders,
+storage overhead and headroom. The local inventory and its separate recovery log
+also need storage.
+
+An outage of \OutageLength produces 180{,}000 buffered events per store in the
+\scnref{PERF-4} test.
+If the \Outbox fills, overflow mode keeps local sales running and uses a
+\StoreSnapshot after reconnection, following the recovery sequence in
+Section~\ref{sec:cc-view}. Snapshot recovery restores current stock figures without
+reconstructing the omitted event history.
 
 \paragraph{Post-outage catch-up (\scnref{PERF-4}).}
-\scnref{PERF-4} measures from link restoration until every outage-buffered event has
-been processed and acknowledged by every required consumer, within ten minutes.
-For the stronger sizing model of full catch-up including continuing arrivals
-\(\lambda=100\), clearing the 30-minute backlog \(B\)
-within \(D=600\) seconds needs effective service rate
-\(\mu\geq\lambda+B/D=400\) events per second. Equal arrival and service rates never
-drain the queue. With nine other stores at normal rate, one store recovering at this
-minimum needs 1{,}300 store events per second at the \DC.
-The selected capacity target is 2{,}000 events per second per recovering store
-(Sections~\ref{sec:cc-view}, \ref{sec:allocation-view}), including that store's live
-traffic and replay. Thus \(k\) simultaneous recovering stores require
-\((10-k)100+k(2{,}000)\): 2{,}900 for one, or 20{,}000 for ten, before \DC events,
-orders, retries and fan-out.
-For sustained effective processing rate \(\mu>\lambda\), ideal full catch-up time is
-\(D=B/(\mu-\lambda)\). At the selected 2{,}000/s target, one day's backlog takes about
-76 minutes in this model. Longer outages increase recovery time. These estimates
-assume the full pipeline sustains the rate and exclude startup delays; timed tests
-must establish completion through the slowest required consumer.
+\scnref{PERF-4} gives every required consumer \CatchupTarget to process and
+acknowledge the buffered events after service returns. The test covers an outage
+of \OutageLength affecting one store or all ten. The \CFE admits at most
+\AdmissionBudget in total. Each recovering store shares that budget and can use
+up to \RecoveryCap for live traffic and replay combined. The \CFE gives priority
+to live events that are next in their source sequence. New events from a recovering
+store still follow its buffered events (Section~\ref{sec:cc-view}).
+
+All ten stores generate \DCLiveRate of new events. A \DC outage lasting
+\OutageLength leaves them with a combined backlog of \OutageBacklog. If the required
+consumers sustain the admission rate, pending work can decrease by 4{,}000 events/s
+while sales continue:
+\[
+  D=\frac{1{,}800{,}000}{5{,}000-1{,}000}=450\,\mathrm{s}.
+\]
+This gives about \TenStoreCatchup for full catch-up, including continuing arrivals.
+To fully catch up within \CatchupTarget, the central system must process at least
+\AdmissionMinimum, with 3{,}000 events/s for the backlog and \DCLiveRate for new sales.
+The shared budget leaves capacity above this minimum and keeps the total admission
+bounded when all ten stores reconnect.
+
+A full one-day buffer takes about \BufferReplay to clear when its store receives
+the full \RecoveryCap allowance and continues generating \StorePeakRate:
+\(8{,}640{,}000/(2{,}000-100)\) seconds. Concurrent recovery can reduce that store's
+share and lengthen this time. The \scnref{PERF-4} deadline covers recovery from
+an outage of \OutageLength. Longer outages need a separate recovery allowance.
+
+These estimates assume fair sharing and sustained processing through every
+required consumer. Startup delays, retries, other event types and subscriber
+fan-out add work. Load tests must measure completion through the slowest required
+consumer, including its acknowledgement.
 
 \paragraph{Central work and retention.}
-Three stores produce 300 new inventory events per second; ten produce 1{,}000.
-Ten consumers following all sources can require 10{,}000 deliveries per second at
-that live rate, plus acknowledgements. Local filtering does not remove this fan-out
-cost. The \CFE stores one accepted message with subscription progress, rather than
-requiring a separate log copy per subscriber. A message is eligible for pruning once
-every relevant active subscription has acknowledged durable processing. Retained
-volume therefore depends on subscriber lag and recovery bursts. Budget unread messages,
-identity records, indexes, checkpoints and headroom. Disconnected active subscriptions
-pin unread history (Section~\ref{sec:iep}). Capacity exhaustion requires backpressure.
-Analytics adds read-query work rather than subscriber deliveries.
+Size the \DC for ten stores from the start, with \DCLiveRate of live traffic
+and up to \AdmissionBudget during recovery. If each incoming event goes to all
+five subscribers, the recovery budget calls for about \DCDeliveries
+(\(5{,}000\times5\)). The count includes the \StandbyMaster and covers one delivery
+per event per subscriber. Acknowledgements and retries add traffic. Include any
+additional subscribers when testing \scnref{INT-2}.
+
+Slow or disconnected subscribers leave more unread events in the \CFE event store
+(Section~\ref{sec:iep}). Budget storage for these messages, identity records, indexes,
+and checkpoints, with room for recovery bursts. If the \CFE runs out of room to
+accept more events, it returns \texttt{BUSY}. Stores keep the unaccepted events in
+their \Outbox and retry later.
 
 \paragraph{Standby capacity.}
-The \StandbyMaster adds one delivery and durable update per event, plus acknowledgement traffic.
-At ten stores' live rate, that is 1{,}000 additional inventory-event deliveries per
-second compared with one master, before \DC events, orders and recovery traffic.
-Include this subscription in the consumer count above. Provision its host for event
-processing, queries after failover and copying state to a recovering master.
-Measure standby lag under this combined load because queued work affects how current
-its answers are when it takes over.
+Size the \StandbyMaster host to apply incoming inventory events, serve queries after
+failover, and copy state to a recovering master. Measure how far it falls behind
+under load, since that affects how current its answers are when it takes over.
+
+\paragraph{Master failover time (\scnref{AV-3}).}
+The active master sends a heartbeat every \HeartbeatInterval to renew its
+lease, which lasts \LeaseLength. If the master crashes just after renewal, the
+standby may have to wait for the full lease to expire. Allow 1~s for clock drift,
+1~s to promote the standby and 5~s for clients to switch. The estimate is about \FailoverWorstCase
+(\(10+1+1+5\) seconds), within the \FailoverBound target. The wait for the next
+heartbeat falls within the lease period.
+
+The estimate assumes the \LeaseMonitor is available and the standby is ready to
+serve queries. Test from the master process crash to the first successful query
+through the standby under load. See Section~\ref{sec:cc-view} for how takeover
+works and what happens if the second \DC host fails.
+
+\paragraph{Delivery after an outage (\scnref{AV-2}).}
+An event buffered when the modeled outage begins can wait \OutageLength for
+service to return. \scnref{PERF-4} allows up to \CatchupTarget after restoration
+for every required consumer to process and acknowledge the event. Together these
+give a worst-case target of \AvTwoWorstCase from when the store records the
+event to when all required acknowledgements reach the \CFE. Check this
+elapsed time in the outage test.
 
 \paragraph{Validation and timing alignment.}
-Acceptance, first delivery and completed consumer processing are distinct milestones.
-\scnref{PERF-2} starts both clocks at the store's first transmission: publisher
-acceptance must return within one second, and all required consumers must process and
-acknowledge within five seconds, both at the 95th percentile. The \IEP's separate
-two-second first-delivery target excludes processing and does not demonstrate the
-five-second requirement. The calculations above establish neither latency nor successful
-end-to-end recovery. Load and fault
-tests must combine live traffic, replay, report and analytics queries, and consumer acknowledgements,
-and verify no committed event is lost or applied twice.
+Measure \scnref{PERF-2} at the ten-store live rate during normal operation
+without injected faults. Start both clocks when the store first sends the event.
+The acceptance clock stops when the store receives confirmation that the \CFE
+has durably stored the event. The processing clock stops when the \CFE has
+received processing acknowledgements covering the event from every required
+consumer. This includes central queueing and delivery time.
+
+The 95th-percentile targets are \PerfTwoAccept for acceptance and
+\PerfTwoProcessed for completed processing. The maximum is \PerfTwoMaxAccept
+for acceptance and \PerfTwoMaxProcessed for completed processing. Check both
+the 95th percentile and the slowest event for each measure in the load test.
+
+Load and fault tests must combine live traffic, replay, report and analytics
+queries, and consumer acknowledgements. Verify that every committed event in
+the replay tests is processed once.

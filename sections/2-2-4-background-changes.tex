@@ -2,21 +2,20 @@
 % Owner: Slice 4 (issue #20).
 \subsubsection{Summary of Background Changes Reflected in Current Version}
 \label{sec:background-changes}
-The first-draft review removed supplier/ERP integration and portability from scope.
-We assume sufficient \DC stock. Orders now originate in the store, are confirmed by
-its manager and reach \ShippingOrderFulfillment at the \DC. The future
-\AnalyticsClient replaces the former external integration in the system context.
-Source streams and local filtering replace family topics; cumulative subscriber
-acknowledgements govern replay retention. This draft also addresses the (H,M)
-scenarios and adds the \scnref{PERF-4} catch-up analysis.
-Section~\ref{sec:doc-control} records integrated draft milestones.
+The design assumes sufficient stock at the \DC and excludes supplier and ERP
+integration and portability. Stores now raise replenishment orders and their
+managers confirm them before they go to the \DC. The product model separates the
+family hierarchy from product membership, so a product can belong to several
+families (Section~\ref{sec:module-view}).
 
-For the ATAM review draft, the \AnalyticsClient now uses the read-only \InventoryQuery.
-The \StandbyMaster adds a second \DC host and subscription for master query failover,
-with state transfer and replay to restore the failed copy.
-We removed the extra post-acknowledgement retention window, size store buffering in
-days, and use \StoreSnapshot recovery when required history is missing. Composite
-now covers the family hierarchy, with separate many-to-many product membership and
-distinct-product counting. Store growth explicitly requires configuration and identity
-provisioning. Section~\ref{sec:approaches} records the remaining capacity and failover
-validation questions.
+Events are routed by source and filtered by subscribers. Required subscriber
+acknowledgements determine when retained events can be released
+(Section~\ref{sec:iep}). Overflow mode keeps local sales running when the
+\Outbox fills, and a \StoreSnapshot restores central stock when replay history is
+missing. A standby master with lease-controlled takeover helps restore query
+service after a master process failure (Section~\ref{sec:cc-view}).
+
+The sizing and timing targets now cover simultaneous store recovery and maximum
+response times (Section~\ref{sec:analysis-results}). Appendix~\ref{sec:iep-detail}
+contains the detailed protocol specification. Section~\ref{sec:doc-control}
+records the document's revision history.
