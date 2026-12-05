@@ -1,5 +1,4 @@
 % Section 2.1.1 System Overview
-% Owner: Slice 1 (issue #2).
 \subsubsection{System Overview}
 \label{sec:system-overview}
 
@@ -10,7 +9,8 @@ link connects each store system to the central system. This link is part of our 
 
 Inventory changes start when a cashier scans a product that a shopper buys. Each scan at
 the point-of-sale (POS) system makes a sales event, and a store makes up to 100 events
-per second. Each sales event decreases the store inventory. When the store inventory of a
+per second. If a cashier voids a line or cancels a checkout, the store system records a
+compensating event that adds the stock back. When the store inventory of a
 product falls to its minimum stock quantity, the store system creates a shipping order to
 the \DC. The store manager confirms the order, and the \DC fulfils it by shipping more
 product to the store. Thus, each shipping order starts at a store.
@@ -21,8 +21,9 @@ reaches the \DC is outside the scope of this system.
 The store system keeps the store inventory, so that the store manager can read and change
 it when the link to the \DC is down. The central system keeps the master record of the
 stock in every store and in the \DC. The central system also sends the store events to a
-variable number of other clients, and it answers read-only queries about the inventory. An
-external analytics client is a future client of the query type.
+variable number of other clients, and it answers read-only queries about the inventory. The
+external analytics client is not a core function. It is a future client that shows how the
+architecture admits a new query client (\scnref{INT-1}, \scnref{MOD-1}).
 
 Products belong to product families, and a family can contain other families to any
 depth. A product may belong to more than one family, and the family-value report counts it
