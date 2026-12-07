@@ -1,10 +1,9 @@
 % Section 1.5 Viewpoint Definitions
-% Owner: Slice 2 (issue #3); Allocation viewpoint added by Slice 5 (issue #21).
 \subsection{Viewpoint Definitions}
 \label{sec:viewpoints}
 
-This draft's key view is the Components-and-Connectors view, and the C\&C viewpoint is
-defined in full below in the form the SEI Views and Beyond template uses. The summary of
+The key view of this document is the Components-and-Connectors view. We define the
+C\&C viewpoint in full below in the form the SEI Views and Beyond template uses. The summary of
 which stakeholders each viewpoint serves is presented with the stakeholder matrix in
 Section~\ref{sec:stakeholders}. The module decomposition viewpoint used by the primary
 view (Section~\ref{sec:module-view}) follows the SEI template's module decomposition style
@@ -36,8 +35,8 @@ The elements are the runtime components \POSAdapter, \StoreAgent, \StoreLocalInv
 \AnalyticsClient at the boundary and the store and \DC managers as actors. The
 relations are five connector types:
 \begin{itemize}[nosep]
-  \item \texttt{<<pub-sub>>} --- the single n-ary \IEP connector, with the \CFE as the
-  pub-sub event bus between the publishers and the subscribers;
+  \item \texttt{<<pub-sub>>} --- the \IEP connector: the stores publish events to the
+  \CFE, and the \CFE delivers each event to every subscriber;
   \item \texttt{<<event stream>>} --- a one-way stream of events with no reply, such as
   the external POS system's sales records into the \POSAdapter;
   \item \texttt{<<request/reply>>} --- synchronous calls, such as a manager or a client
@@ -52,9 +51,8 @@ protocol, security, delivery semantics and throughput.
 The constraints are listed with the view in Section~\ref{sec:cc-view}.
 
 \paragraph{Language(s) to model or represent conforming views.}
-A conforming view is drawn as a UML component diagram for its primary presentation and
-as UML sequence diagrams for its behavior, authored in PlantUML with the shared
-notation key of Section~\ref{sec:views} (Bass, Clements, and Kazman 341; Hawker,
+We draw a C\&C view as a UML component diagram, and we show its behavior in UML
+sequence diagrams. We use PlantUML and the shared notation key of Section~\ref{sec:views} (Bass, Clements, and Kazman 341; Hawker,
 ``Architecture Documentation,'' slides 14--17).
 
 \paragraph{Applicable evaluation and consistency criteria.}

@@ -1,11 +1,9 @@
 % Section 2.1.3 Significant Driving Requirements
-% Owner: Slice 1 (issue #2). Step 0 seeds the frozen scenario-ID list and one worked
-% quality-attribute scenario (AV-1) as a template; Slice 1 writes the remaining bodies.
 \subsubsection{Significant Driving Requirements}
 \label{sec:driving-requirements}
 
 \paragraph{Functional requirements.}
-The brief asks the system to:
+The system must:
 \begin{enumerate}[label=FR-\arabic*,nosep,leftmargin=3.2em]
   \item record sales in real time and keep a local inventory in each store, plus a
   master inventory that covers all store and \DC stock;
@@ -24,59 +22,64 @@ The brief asks the system to:
 \paragraph{Quality-attribute requirements.}
 The quality-attribute requirements that drive the architecture are recorded as
 six-part scenarios (Hawker, ``Quality Attributes, Quality Scenarios, and Design
-Tactics,'' slides 8--9). Each scenario has a frozen identifier. The brief states
-availability, performance, scalability, security and usability. We found the hidden
-requirements for modifiability, integrability and testability in its variable clients,
-nested families and external systems. We dropped portability on the instructor's
-direction. Where the brief gives no number, the response measure is our own target, which
-we will confirm with the stakeholders. The scenarios use problem-level terms: the store
-system, the central system, the store-to-\DC link and the managers. Section~\ref{sec:views}
-names the parts of our solution.
+Tactics,'' slides 8--9). The requirements state availability, performance,
+scalability, security and usability. We found the hidden requirements for
+modifiability, integrability and testability in the variable clients, the nested
+families and the external systems. Where the requirements give no number, the response
+measure is our own target, which we will confirm with the stakeholders. Each response
+states the effect, not the mechanism, in problem-level terms: the store system, the
+central system, the store-to-\DC link and the managers. Section~\ref{sec:views} names
+the parts of our solution, and Section~\ref{sec:analysis-results} derives the numbers.
 
 \begingroup
 \footnotesize
 % \scenariotable is not printed, so each scenario declares its scn: label here.
-\newcommand{\scenario}[1]{\phantomsection\label{scn:#1}\qascenario{#1}}
+% Each scenario is one row: ID | source, stimulus | artifact, environment | response | measure.
+\setlength{\tabcolsep}{3pt}
+\newcommand{\scenario}[7]{\phantomsection\label{scn:#1}\textbf{\scnref{#1}} &
+  \textit{Source:} #2\newline\textit{Stimulus:} #3 &
+  \textit{Artifact:} #4\newline\textit{Environment:} #5 & #6 & #7\\\hline}
+\newenvironment{scngroup}{\par\noindent\tabularx{\linewidth}{|l|>{\raggedright\arraybackslash\hsize=0.95\hsize}X|>{\raggedright\arraybackslash\hsize=0.85\hsize}X|>{\raggedright\arraybackslash\hsize=0.95\hsize}X|>{\raggedright\arraybackslash\hsize=1.25\hsize}X|}\hline
+  \textbf{ID} & \textbf{Source, stimulus} & \textbf{Artifact, environment} & \textbf{Response} & \textbf{Response measure}\\\hline}
+  {\endtabularx\par\smallskip}
+\begin{scngroup}
 \scenario{AV-1}
-  {A fault in the WAN link between a store and the \DC, which is part of the system's own deployment (Section~\ref{sec:allocation-view}).}
-  {An omission fault: the store loses its WAN link to the \DC.}
+  {A fault in the store-to-\DC link, which is part of our system.}
+  {The store loses its link to the \DC.}
   {The store-to-\DC link and the store system.}
-  {Normal operation; the store-to-\DC link is down for any length of time.}
-  {The store system keeps serving reads and updates against the store inventory, logs the fault, and keeps each outbound event for delivery when the link returns. Its buffer is sized for days of outage; if the buffer fills, the store system refuses each further update whole, so no recorded update loses its outbound event, and reads continue. When the link returns, the store system replays every buffered event. If the history needed for replay is missing, for example because the store's local history was lost, it sends a snapshot of its stock instead, and the central system replaces the figures for that store.}
-  {The store's inventory stays readable throughout and updatable while its buffer has room. No recorded update loses its outgoing event; on the replay path every buffered event reaches the central system. After a snapshot resync, the store and central figures for that store match. The separate limit on a local-inventory service outage, no single outage over 30 minutes, is unchanged.}
-
+  {Normal operation; the link is down for any length of time.}
+  {The store system keeps serving reads and updates against the store inventory. It keeps every outgoing event for delivery when the link returns. Section~\ref{sec:analysis-results} sizes the buffer.}
+  {Local reads and updates continue throughout the outage. For an outage of up to \BufferDays, every event recorded during the outage reaches the central system after the link returns. Section~\ref{sec:analysis-results} gives the catch-up time: about \BufferReplay for a full buffer. For a longer outage, the store's figures at the central system match the store after resynchronization. The separate limit on a local outage, at most 30 minutes, is unchanged.}
 \scenario{AV-2}
   {The store-to-\DC link or the central system (transient fault).}
   {An event, or the confirmation of its receipt, is lost between a store and the central system.}
   {The store system, the store-to-\DC link and the central system.}
   {Normal operation, 3 to 10 stores at full rate.}
-  {The store system keeps the event and sends it again with its original identifier until the central system confirms it. The central system discards duplicates by event identifier.}
-  {100\% of store events reach the \DC; 0 events lost; 0 events applied twice.}
-
+  {The store system sends the event again until the central system confirms it. The central system applies each event once.}
+  {100\% of store events reach the \DC; 0 events lost; 0 events applied twice. In normal operation, delivery takes at most the \scnref{PERF-2} maximum. After an outage lasting \OutageLength, as in \scnref{PERF-4}, it takes at most \AvTwoWorstCase: \OutageLength until the link returns, plus up to \CatchupTarget for processing and acknowledgement. After an outage of more than \BufferDays, the resynchronization of \scnref{AV-1} applies.}
 \scenario{AV-3}
   {An internal software fault at the \DC.}
   {The process that keeps the master record crashes.}
   {The master record and its database.}
   {Normal operation; stores keep sending events.}
-  {The central system keeps accepting and storing events. A standby copy of the master record, which is already current, takes over. The failed copy is rebuilt afterwards.}
-  {Inventory queries succeed through the standby within 30 seconds of the master process failing, a time that includes failure detection and lease expiry; 0 events lost; store operation stops for 0 seconds.}
-
+  {The central system keeps accepting and storing events. A current standby copy of the master record takes over.}
+  {The standby answers inventory queries within \FailoverBound of the failure; 0 events lost; store operation stops for 0 seconds.}
+\end{scngroup}
+\begin{scngroup}
 \scenario{PERF-1}
   {The POS system of one store.}
   {Cashiers' scans make sales events at 100 events per second for a sustained period.}
   {The store system.}
-  {Normal operation, peak trading.}
+  {Normal operation, peak sales hours.}
   {The store system applies each event to the store inventory and keeps it for delivery to the \DC.}
-  {100 events per second sustained; each event is in the store inventory within 1 second. This measure is for normal operation; \scnref{PERF-4} covers the surge of buffered events after an outage.}
-
+  {100 events per second sustained; each event is in the store inventory within 1 second. \scnref{PERF-4} covers the backlog after an outage.}
 \scenario{PERF-2}
-  {The store systems of ten stores.}
+  {Ten store systems.}
   {All stores send events at full rate: 1{,}000 events per second at the \DC.}
   {The central system and its consumers.}
   {Maximum scale: ten stores and one \DC.}
-  {The central system durably stores each event, confirms acceptance to the store, and delivers it to every consumer; each consumer confirms its processing progress. The confirmation says that the consumer has durably processed the event, either applying it or ignoring it as irrelevant. Thus the central system can release the event safely, a consumer resumes from the correct place after a crash, and a slow consumer is visible.}
-  {1{,}000 events per second sustained. Measured from the moment a store first transmits an event: durable central acceptance is confirmed to the store within 1 second at the 95th percentile, and every required consumer has processed and acknowledged the event within 5 seconds at the 95th percentile, including central queueing and delivery time. No queue at the central system grows without bound.}
-
+  {The central system stores each event durably, confirms acceptance to the store, and delivers the event to every consumer. Each consumer confirms when it has processed the event.}
+  {1{,}000 events per second sustained. From the first transmission of an event, the store gets the confirmation of acceptance within \PerfTwoAccept at the 95th percentile. Every required consumer has processed and acknowledged the event within \PerfTwoProcessed at the 95th percentile. In normal operation without injected faults, our maximum targets use the same start and end points: \PerfTwoMaxAccept until the store gets the confirmation of durable acceptance, and \PerfTwoMaxProcessed until the central system has the processing acknowledgement of every required consumer. No queue at the central system grows without bound.}
 \scenario{PERF-3}
   {A \DC manager.}
   {Asks for the total value of a product family with nested sub-families.}
@@ -84,15 +87,15 @@ names the parts of our solution.
   {1{,}000 events per second arrive at the \DC.}
   {The system goes through the family tree and returns the report.}
   {The report returns within 10 seconds; the central system still sustains 1{,}000 events per second.}
-
 \scenario{PERF-4}
-  {The end of a store-to-\DC outage.}
-  {The link returns, and the store has a 30-minute backlog of buffered events.}
-  {The store system, the store-to-\DC link and the central system.}
-  {Immediately after a 30-minute store-to-\DC outage.}
-  {The store system delivers the buffered backlog to the \DC and continues to record live sales.}
-  {within 10 minutes of the link returning, every event buffered during the outage has been processed and acknowledged by every required consumer, while live sales continue to be recorded at the normal rate and are not lost.}
-
+  {The end of an outage between the stores and the \DC.}
+  {The connection returns, and each affected store has \OutageLength of buffered events.}
+  {The store systems, the store-to-\DC links and the central system.}
+  {(a) One store, after an outage of its link lasting \OutageLength. (b) All ten stores, after an outage at the \DC lasting \OutageLength.}
+  {The store systems deliver the backlog to the \DC and continue to record live sales. The central system gives live events priority when they are next in their store's sequence. A recovering store's new events follow its buffered events.}
+  {In (a) and (b), every buffered event has been processed and acknowledged by every required consumer within \CatchupTarget of the connection returning. Live sales continue at the normal rate, and none is lost.}
+\end{scngroup}
+\begin{scngroup}
 \scenario{SEC-1}
   {An unauthenticated person or process, inside or outside the network.}
   {Tries to read or change a store or master inventory database.}
@@ -100,15 +103,13 @@ names the parts of our solution.
   {Normal operation.}
   {The system rejects all access without the credentials of an authorized manager or system process, and logs the attempt.}
   {100\% of attempts rejected and logged; 0 records read or changed.}
-
 \scenario{SEC-2}
   {An attacker on the WAN.}
   {Captures or changes messages between a store and the \DC.}
   {The store-to-\DC link.}
   {Normal operation.}
-  {The system encrypts each message and checks its integrity. The central system rejects a changed message and does not confirm it, so the store system sends it again.}
+  {The system encrypts each message and checks its integrity. The central system rejects a changed message, and the store sends it again.}
   {0 events readable by the attacker; 100\% of changed messages rejected; 0 changed events applied.}
-
 \scenario{SEC-3}
   {An authenticated store manager.}
   {Tries to read or change the inventory of a different store.}
@@ -116,7 +117,8 @@ names the parts of our solution.
   {Normal operation.}
   {The system denies the request and logs it.}
   {100\% of out-of-scope requests denied and logged; 0 records changed.}
-
+\end{scngroup}
+\begin{scngroup}
 \scenario{SCAL-1}
   {Chain management.}
   {The chain adds stores, from three to ten.}
@@ -124,7 +126,6 @@ names the parts of our solution.
   {Normal operation; stores are added one at a time.}
   {We deploy one configured store system for each new store. It sends events to the central system like the existing stores.}
   {0 code changes; one configuration entry and one provisioned store identity for each new store; \scnref{PERF-2} still holds at ten stores.}
-
 \scenario{SCAL-2}
   {A client developer.}
   {A new alerting client connects to the central system at runtime.}
@@ -132,15 +133,13 @@ names the parts of our solution.
   {Normal operation at full load.}
   {The central system registers the client and sends it each new event.}
   {0 code changes and 0 central system restarts; one configuration entry and one provisioned client identity for the new client; 0 events lost to the existing clients; the new client receives the next event.}
-
 \scenario{USE-1}
   {A store manager who is new to the system.}
   {Must confirm a shipping order that the store system raised.}
   {The store system and its manager screen.}
   {Normal operation.}
-  {The store system shows the order that it created when a product fell to its minimum stock quantity. The manager checks the order and confirms it.}
+  {The store system shows the order that it raised. The manager checks it and confirms it.}
   {After at most 1 hour of training, 9 of 10 managers confirm an order without help in less than 5 minutes.}
-
 \scenario{USE-2}
   {A \DC manager who is new to the system.}
   {Reads the lowest-stock, overstocked-item and family-value reports.}
@@ -148,15 +147,15 @@ names the parts of our solution.
   {Normal operation.}
   {Each report shows its type, scope and units with the data.}
   {After at most 1 hour of training, managers answer 9 of 10 questions about the reports correctly.}
-
+\end{scngroup}
+\begin{scngroup}
 \scenario{MOD-1}
   {A developer.}
-  {Adds a new client type. The client either subscribes to inventory alerts or queries the inventory.}
-  {The new client, the exchange protocol, the read-only query interface and the central system.}
+  {Adds a new client type that subscribes to alerts or queries the inventory.}
+  {The new client and its interface to the central system.}
   {Design time.}
-  {The developer writes a subscribing client against the exchange protocol, or a querying client against the read-only query interface, and connects it to the central system.}
+  {The developer writes the client against the exchange protocol or the query interface and connects it.}
   {0 code changes outside the new client; one configuration entry and one provisioned client identity; done in at most 5 person-days.}
-
 \scenario{MOD-2}
   {A \DC manager or a developer.}
   {The product-family hierarchy gains one more nesting level.}
@@ -164,15 +163,13 @@ names the parts of our solution.
   {Runtime, as a data change.}
   {The system accepts the new level as data; the reports include it.}
   {0 code changes and 0 configuration changes; 100\% of family-value reports correct for the new level.}
-
 \scenario{INT-1}
   {An analytics client developer.}
   {Connects an external analytics client that queries the inventory.}
   {The read-only query interface and the master record.}
   {Development time.}
-  {The developer writes the client against the read-only query interface and connects it. The client reads stock levels, families and totals; it cannot change the inventory.}
+  {The client reads stock levels, families and totals through the read-only query interface. It cannot change the inventory.}
   {0 code changes to existing parts; one configuration entry and one provisioned client identity; 100\% of write attempts by the client rejected; done in at most 10 person-days.}
-
 \scenario{INT-2}
   {Client developers.}
   {Add a variable number of alerting clients to the central system.}
@@ -180,15 +177,13 @@ names the parts of our solution.
   {Normal operation at full load.}
   {Each client connects over the exchange protocol; the central system sends events to all of them.}
   {With up to 10 clients, \scnref{PERF-2} still holds; 0 code changes to the central system; one configuration entry and one provisioned client identity for each client.}
-
 \scenario{TEST-1}
   {A tester.}
   {Drops 10\% of the messages and confirmations between stores and the \DC during a load test.}
   {The store system, the store-to-\DC link and the central system.}
   {Test environment, 100 events per second per store.}
-  {The test harness controls the loss and compares the sent events with the applied events by event identifier.}
+  {The harness controls the loss and compares the sent and applied events.}
   {The test finds 100\% of lost or duplicate events; one test run takes at most 1 hour.}
-
 \scenario{TEST-2}
   {A tester.}
   {Stops a store system or cuts the WAN link to measure detection and recovery.}
@@ -196,10 +191,11 @@ names the parts of our solution.
   {Test environment.}
   {The harness records the time of the failure, the detection and the restored access.}
   {Recovery time measured to within 1 second; the test shows an outage of at most 30 minutes.}
+\end{scngroup}
 \endgroup
 
 \paragraph{Utility tree.}
-Table~\ref{tab:utility-tree} is our draft utility tree, in the tabular form of
+Table~\ref{tab:utility-tree} is our utility tree, in the tabular form of
 Bass, Clements, and Kazman, Table 19.1 (284--286; Hawker, ``Utility Trees,'' slides 2,
 3 and 6). Each scenario has a rating of (business value, technical risk) on the
 book's scale: value H is must-have, M is important but not fatal if omitted, and L is
@@ -232,12 +228,12 @@ Integrability & External query clients & \scnref{INT-1} Read-only analytics quer
 Testability & Delivery under loss & \scnref{TEST-1} Delivery under message loss & (M, M)\\\cline{2-4}
  & Recovery timing & \scnref{TEST-2} Recovery timing & (M, M)\\\hline
 \end{tabularx}
-\caption{Draft utility tree: (business value, technical risk).}
+\caption{Utility tree: (business value, technical risk).}
 \label{tab:utility-tree}
 \end{table}
 
 The (H, H) scenarios are \scnref{AV-2} and \scnref{PERF-2}. Both are on the
-store-to-\DC delivery path, so that path is the vertical slice of this draft. This draft
-also addresses the (H, M) scenarios (\scnref{AV-1}, \scnref{AV-3}, \scnref{PERF-1},
-\scnref{PERF-4}, \scnref{SEC-2}, \scnref{SCAL-1}) in Sections~\ref{sec:solution-bg}
-and~\ref{sec:views}. The tree focuses our design effort and is an input to the later ATAM.
+store-to-\DC delivery path, so the views give that path the most detail.
+Sections~\ref{sec:solution-bg} and~\ref{sec:views} also address the (H, M) scenarios
+(\scnref{AV-1}, \scnref{AV-3}, \scnref{PERF-1}, \scnref{PERF-4}, \scnref{SEC-2},
+\scnref{SCAL-1}).
