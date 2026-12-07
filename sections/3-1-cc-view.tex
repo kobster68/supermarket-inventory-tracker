@@ -24,10 +24,8 @@ store's point-of-sale system to every subscriber at the \DC, and what the system
 a link or a master copy fails and later recovers.
 
 \subsubsection{View packet overview}
-The view has one view packet at the level of the whole system: one store drawn in full
-as ``one of N'', and the \DC in full. The stores are identical, so a packet per store
-would repeat the same picture, and the store-to-\DC flow and the fan-out at the \DC fit
-in one diagram.
+The view has one view packet. Figure~\ref{fig:cc-primary} shows one representative
+store and the \DC; the stores are identical.
 
 \subsubsection{Architecture background}
 \label{sec:cc-background}
@@ -38,7 +36,7 @@ view.
 We draw the \IEP as one n-ary publish--subscribe connector centered on the \CFE. The \CFE
 is the event bus of the Publish-Subscribe pattern, which joins many publishers to many
 subscribers through one connector (Bass, Clements, and Kazman 129--130); such a
-connector is naturally n-ary (335). Drawn once, it stays readable as clients are added.
+connector is naturally n-ary (335).
 
 We carry one stream of inventory events, partitioned per source, and every subscriber
 filters locally. With at most ten subscribers the extra fan-out is small, and the \CFE
@@ -48,7 +46,7 @@ semantics.
 
 The \StandbyMaster is an active-redundancy hot spare of the \CentralMasterInventory
 (Bass, Clements, and Kazman 66--67): a second subscription on a second \DC host that
-applies every event, so it is current when the primary fails. The \LeaseMonitor on the
+applies the same events continuously, with its own database. The \LeaseMonitor on the
 same host decides which master serves queries.
 
 \subsubsection{Variability mechanisms}
@@ -71,7 +69,8 @@ Figure~\ref{fig:cc-primary} is the primary presentation. The store boundary hold
 \POSAdapter, the \StoreAgent, the \StoreLocalInventory and the \Outbox; the external POS
 system feeds it a one-way event stream. The \DC boundary holds the \CFE and its event
 store, the \DCAgent, the \CentralMasterInventory and its database, the subscriber
-clients, and the second \DC host with the \StandbyMaster and the \LeaseMonitor. The
+clients, and the second \DC host with the \StandbyMaster, its database and the
+\LeaseMonitor. The
 \AnalyticsClient is a future external query client, drawn outside the boundary. The \CFE
 provides the \IEP and the \CentralMasterInventory provides the \InventoryQuery, each
 drawn as a named port that connectors attach to. The figure's key gives the notation.
@@ -89,9 +88,9 @@ The interfaces part of the catalog is Section~\ref{sec:cc-interfaces}.
 \paragraph{Elements.}
 Table~\ref{tab:cc-components} lists the components with the properties the viewpoint
 names (Section~\ref{sec:viewpoints}). Every box in the figure has a row. The store and
-\DC managers are human roles and have no rows: the store manager queries the
-\StoreAgent, and the \DC manager queries the \ReportingClient and the
-\StoreTrackingClient.
+\DC managers are human roles and have no rows. The store manager uses the \StoreAgent
+and, for that store's reports, the \ReportingClient. The \DC manager uses the
+\ReportingClient, the \StoreTrackingClient and \ShippingOrderFulfillment.
 
 \begin{table}[htbp]
 \centering
@@ -101,20 +100,21 @@ names (Section~\ref{sec:viewpoints}). Every box in the figure has a row. The sto
 \begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.15\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.10\linewidth}|>{\raggedright\arraybackslash}p{0.11\linewidth}|>{\raggedright\arraybackslash}p{0.15\linewidth}|}
 \hline
 \textbf{Element} & \textbf{Responsibility} & \textbf{Location} & \textbf{Persistent state} & \textbf{Key quality properties}\\\hline
-\POSAdapter & Turns the external POS system's sales records into \InventoryEvent{}s. & Store (boundary) & None & Per-store throughput (\scnref{PERF-1})\\\hline
-\StoreAgent & Commits each sale in one local transaction; raises a \ShippingOrder at minimum stock; answers local inventory queries; after a restart, rebuilds the store inventory from its local event log. & Store & Via its stores & Local availability (\scnref{AV-1})\\\hline
+\POSAdapter & Turns the external POS system's sale, void and cancellation records into \InventoryEvent{}s. & Store (boundary) & None & Per-store throughput (\scnref{PERF-1})\\\hline
+\StoreAgent & Commits each sale, void and goods receipt in one local transaction; raises a \ShippingOrder at minimum stock and queues it once the store manager confirms it; records a goods receipt from the store manager as a positive \InventoryEvent that references the order; answers local inventory queries; after a restart, rebuilds the store inventory from its local event log. & Store & Via its stores & Local availability (\scnref{AV-1})\\\hline
 \StoreLocalInventory & The store's inventory copy, readable and updatable with no WAN, kept with the local event log it is rebuilt from. & Store & Yes (database, local event log) & Local availability (\scnref{AV-1})\\\hline
 \Outbox & Durable, ordered queue that keeps each event until the \CFE accepts it. & Store & Yes (queue) & Delivery (\scnref{AV-2}); holds \BufferDays at peak (\scnref{AV-1})\\\hline
 \CFE & The pub-sub event bus: stores each event, acknowledges it to the publisher and delivers it to every subscriber. & \DC & Yes (event store) & Delivery (\scnref{AV-2}); throughput (\scnref{PERF-2}, \scnref{PERF-4})\\\hline
-\DCAgent & Publishes the \DC's own stock events (goods received and goods shipped). & \DC & None & Master covers \DC stock\\\hline
+\DCAgent & Publishes the \DC's own stock events (goods received, and goods shipped when the \DC manager dispatches an order). & \DC & Yes (sequence, pending events, accepted position) & Master covers \DC stock\\\hline
 \CentralMasterInventory & Authoritative record of all store and \DC stock; serves the \InventoryQuery while it holds the lease. & \DC & Yes (database) & Failover (\scnref{AV-3}); access (\scnref{SEC-1})\\\hline
 \StandbyMaster & Hot spare: a second subscription that applies every event; serves the \InventoryQuery once promoted. & Second \DC host & Yes (own database) & Failover (\scnref{AV-3})\\\hline
 \LeaseMonitor & Records the active master's heartbeats and grants its lease; promotes the \StandbyMaster after the lease expires. & Second \DC host & Promotion number & One serving master (\scnref{AV-3})\\\hline
-\ShippingOrderFulfillment & Subscriber that receives store-raised \ShippingOrder{}s, reads stock through the \InventoryQuery, and presents each order to the \DC manager. & \DC & None & Order usability (\scnref{USE-1})\\\hline
-\StoreTrackingClient & Subscriber; shows a store's inventory and status to the \DC manager. & \DC & None & Variable client (\scnref{SCAL-2}, \scnref{INT-2})\\\hline
-\ReportingClient & Subscriber; produces the \DC manager's reports. & \DC & None & Report load (\scnref{PERF-3}, \scnref{USE-2})\\\hline
+\ShippingOrderFulfillment & Subscriber that receives store-raised \ShippingOrder{}s, reads stock through the \InventoryQuery, presents each order to the \DC manager and records its fulfillment and dispatch, so each order is fulfilled once. & \DC & Yes (order records, applied position, processed events) & Order usability (\scnref{USE-1})\\\hline
+\StoreTrackingClient & Subscriber; shows a store's inventory and status to the \DC manager. & \DC & Yes (applied position, processed events) & Variable client (\scnref{SCAL-2}, \scnref{INT-2})\\\hline
+\ReportingClient & Subscriber; produces the three manager reports, chain-wide for the \DC manager and scoped to one store for that store's manager. & \DC & Yes (applied position, processed events) & Report load (\scnref{PERF-3}, \scnref{USE-2})\\\hline
 CFE event store & Durable log of every accepted event, kept until no subscription needs it; source for replay. & \DC & Yes & Replay (\scnref{AV-2}, \scnref{TEST-1})\\\hline
 Master inventory database & Holds the stock levels of the \CentralMasterInventory. & \DC & Yes & Access control (\scnref{SEC-1})\\\hline
+Standby inventory database & Holds the \StandbyMaster's stock levels and applied position. & Second \DC host & Yes & Failover (\scnref{AV-3}); access (\scnref{SEC-1})\\\hline
 External POS system & Store point-of-sale; shown for context. & External & --- & Per-store throughput (\scnref{PERF-1})\\\hline
 \AnalyticsClient & Future read-only query client; shown for context. & External & --- & Integration (\scnref{INT-1})\\\hline
 \end{tabularx}
@@ -141,8 +141,8 @@ crosses the system boundary; every other connector is local to a store or to the
 \IEP bus & pub-sub (n-ary) & Publishers: store \Outbox{}es ($\times$N), \DCAgent; bus: \CFE; subscribers: \CentralMasterInventory, \StandbyMaster, \ShippingOrderFulfillment, \StoreTrackingClient, \ReportingClient & \IEP; TLS 1.3 with mutual certificates store--\DC & Yes (store--\DC) & At-least-once, ordered per source, applied once by event ID; replayable (Section~\ref{sec:iep})\\\hline
 Inventory query & request/ reply & Query clients and the \AnalyticsClient to the master that holds the lease & \InventoryQuery & Yes & Synchronous, read-only; authorized and rate-limited\\\hline
 Lease and promotion & request/ reply & \CentralMasterInventory to the \LeaseMonitor (heartbeat, lease grant); \LeaseMonitor to the \StandbyMaster (promote) & Internal \DC messages & In \DC & Heartbeat every \HeartbeatInterval renews a \LeaseLength lease; numbered promote\\\hline
-Manager query & request/ reply & Store manager to the \StoreAgent; \DC manager to the \ReportingClient and \StoreTrackingClient & Internal query API & In store, in \DC & Synchronous, read-only\\\hline
-POS feed & event stream & External POS system to the \POSAdapter & POS product's own protocol & Per owner & One-way\\\hline
+Manager access & request/ reply & Store manager to the \StoreAgent (queries, order confirmation, goods receipt) and to the \ReportingClient (that store's reports); \DC manager to the \ReportingClient, the \StoreTrackingClient and \ShippingOrderFulfillment (fulfill and dispatch orders) & Internal manager API & Yes (TLS 1.3 across the WAN) & Synchronous. Queries are read-only; confirmation, receipt and dispatch are authorized commands that commit durably before the reply\\\hline
+POS feed & event stream & External POS system to the \POSAdapter & POS product's own protocol & Per owner & One-way; sale lines, line voids and checkout cancellations, each with the checkout and line identifiers that link a reversal to its sale\\\hline
 Store data access & data access & \StoreAgent to the \StoreLocalInventory and the \Outbox & Local & N/A & One local transaction\\\hline
 \DC data access & data access & \CFE to its event store; each master to its own database & Local & N/A & Durable\\\hline
 Boundary hand-off & local call & \POSAdapter to the \StoreAgent (sales intake) & In-process & N/A & In-process call\\\hline
@@ -165,7 +165,7 @@ and timing figures quoted here are derived in Section~\ref{sec:analysis-results}
 
 \begin{figure}[tp]
 \centering
-\includegraphics[width=\linewidth,height=0.92\textheight,keepaspectratio]{cc-seq-reconcile}
+\includegraphics[width=\linewidth,height=0.95\textheight,keepaspectratio]{cc-seq-reconcile}
 \caption{Components-and-Connectors view, behavior (UML sequence diagram): outage, recovery and resync.}
 \label{fig:cc-seq-reconcile}
 \end{figure}
@@ -175,26 +175,32 @@ hands it to the \StoreAgent. In one local transaction the \StoreAgent updates th
 in the \StoreLocalInventory, records the sale in the local event log, takes the store's
 next sequence number and appends the event to the \Outbox. The sale is then recorded,
 and the store never waits on the WAN. The local event log is a durable, ordered record of
-every committed sale, kept at the store apart from the \Outbox; it is not pruned when the
-\CFE accepts an event, and the \StoreAgent rebuilds the store inventory from it. The
+every committed event with its event ID and sequence number, kept at the store apart from
+the \Outbox. It is not pruned when the \CFE accepts an event. The \StoreAgent rebuilds the
+store inventory from it and replays from it any events the \Outbox could not hold. The
 \Outbox publishes the event to the \CFE over the secure channel and repeats the publish
 with the same event ID until the \CFE acknowledges it. The \CFE stores the event before it
 acknowledges, then delivers it to every subscriber. Each subscriber filters locally and
 applies an event only once by its ID, so a retry or a replay never counts a sale twice.
 Acknowledgements, positions and pruning are part of the interface
-(Section~\ref{sec:iep}). A store-raised \ShippingOrder takes the same path. This path
-answers \scnref{PERF-1}, \scnref{PERF-2}, \scnref{AV-2} and \scnref{SEC-2}.
+(Section~\ref{sec:iep}). A store-raised \ShippingOrder takes the same path. When the
+\DC manager dispatches the order, the \DCAgent publishes a goods-shipped event that
+lowers the \DC's stock. When the goods arrive, the store manager records the receipt
+at the \StoreAgent, which commits it in one local transaction as a positive
+\InventoryEvent that references the order; it reaches the masters by the same path.
+This path answers \scnref{PERF-1}, \scnref{PERF-2}, \scnref{AV-2} and \scnref{SEC-2}.
 
 \emph{Outage.} While the WAN link is down, sales keep committing locally and the \Outbox
 holds their events in order, so the store inventory stays readable and updatable
 (\scnref{AV-1}). The \Outbox holds \BufferDays of events at the peak rate, which is
-\BufferEvents. When it is full, the store enters overflow mode: each sale still commits
-to the \StoreLocalInventory and the local event log in one local transaction and advances
-the sequence, but the \Outbox queues no new event. On reconnect the \Outbox runs
-\opResync, then \opReplay from the last acknowledged event, so no buffered event is lost
-(\scnref{AV-2}, \scnref{TEST-1}). After overflow mode the store also sends its
-\StoreSnapshot (see store recovery below), so the sales made in overflow mode still reach
-the central figures. When many stores reconnect at once, the \CFE admits at most \AdmissionBudget in total.
+\BufferEvents. When it is full, the store enters overflow mode. The \Outbox stops
+growing, and each sale still commits to the \StoreLocalInventory and the local event
+log in one local transaction and advances the sequence. On reconnect the \Outbox runs
+\opResync, then \opReplay from the last acknowledged event. After overflow mode the
+\Outbox continues the replay from the local event log, sending the overflow-period
+events with their original event IDs and sequence numbers. Every event therefore
+reaches the central system individually, whatever the length of the outage
+(\scnref{AV-1}, \scnref{AV-2}, \scnref{TEST-1}). When many stores reconnect at once, the \CFE admits at most \AdmissionBudget in total.
 Live events that are next in their source's sequence go first, so a recovering store's
 new sales still follow its backlog. The recovering stores share the rest, each at most
 \RecoveryCap for live traffic and replay combined. Each store starts its replay after a random delay, and the \CFE answers
@@ -209,31 +215,37 @@ heartbeats stop, the master stops serving queries as soon as its own lease runs 
 unrenewed, even if it is still running. It times the lease from the moment it sent the
 heartbeat, so it stops no later than the \LeaseMonitor's expiry. The \LeaseMonitor waits
 for the lease to expire plus a small margin for clock drift, then sends a numbered
-promote to the \StandbyMaster. The promote grants the lease to the standby, which is
-already current; it starts serving queries and sends its own heartbeats to the
-\LeaseMonitor. The \LeaseMonitor refuses any renewal that carries an
+promote to the \StandbyMaster. The promote grants the lease to the standby. The
+standby starts sending its own heartbeats to the \LeaseMonitor at once, so its lease
+stays valid. It applies the same events continuously, so it is normally close behind; it
+applies any remaining events up to the \CFE's accepted position and starts serving
+queries only when it has caught up and holds a valid lease. Its measured catch-up time adds to the
+failover time and must fit inside \FailoverBound. The \LeaseMonitor refuses any renewal that carries an
 older promotion number, so a master that was cut off and comes back cannot serve again.
 Query clients that time out or are refused retry the other master until one answers.
 The \CFE keeps accepting events throughout, so stores are not affected. The worst
 case is a master that fails just after renewing: queries wait for that lease to run out
-and resume after about \FailoverWorstCase, within the \FailoverBound that \scnref{AV-3} allows. A
+and resume after about \FailoverWorstCase plus the standby's catch-up, within the
+\FailoverBound that \scnref{AV-3} allows. A
 known risk remains: if the second \DC host fails, the healthy master cannot renew its
 lease and stops serving queries. A failed master, once restarted, copies the standby's
 state, replays the events it missed from the \CFE and rejoins as the standby.
 
 \emph{Store recovery.} After a
 store restart (\scnref{TEST-2}) the \StoreAgent rebuilds the \StoreLocalInventory from
-its local event log and then resyncs like a reconnecting store. Replay is the normal
-path after an outage of any length. A store sends its \StoreSnapshot only when the
-central system reports the store's history missing, on reconnect or restart; it never
-sends one on a schedule. History is missing when the store lost its local history or ran
-in overflow mode. After lost local history the store sends only the snapshot; after
-overflow mode it first replays everything its \Outbox holds, then sends the snapshot to
-cover the overflow period. The snapshot carries the store's stock per product, its open shipping
-orders and its sequence position. Both masters replace that store's figures and continue
-from that position, which is the state resynchronization tactic (Bass, Clements, and
-Kazman 60). \ShippingOrderFulfillment ignores an order it already holds, by order
-identifier, so each order is fulfilled once.
+its latest durable inventory checkpoint plus the local event log after that checkpoint's
+sequence number, and then resyncs like a reconnecting store. Replay is the path
+after an outage of any length: first what the \Outbox holds, then any later events
+from the local event log. A store sends its \StoreSnapshot only when its local history
+is lost, for example after a disk failure and a restore from backup. It reports the
+loss at \opResync, and the \CFE asks for the snapshot; the store never sends one on a
+schedule. This is the one case in which events do not reach the central system
+individually: the snapshot's figures cover the lost period. The snapshot carries the
+store's stock per product, its open shipping orders and its sequence position. Both
+masters replace that store's figures and continue from that position, which is the
+state resynchronization tactic (Bass, Clements, and Kazman 60). Events after the
+snapshot boundary are queued and then published normally. \ShippingOrderFulfillment
+ignores an order it already holds, by order identifier, so each order is fulfilled once.
 
 \paragraph{Constraints.}
 \begin{itemize}[nosep]
@@ -260,7 +272,7 @@ system-level context is in Section~\ref{sec:goals-context}.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.80\linewidth,height=0.22\textheight,keepaspectratio]{cc-context}
+\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{cc-context}
 \caption{Components-and-Connectors view (UML component diagram): context diagram.}
 \label{fig:cc-context}
 \end{figure}

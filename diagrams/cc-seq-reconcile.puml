@@ -1,7 +1,8 @@
 @startuml
 ' Behavior: outage, recovery and resync. Covers a WAN outage (buffering and overflow
-' mode), the store's reconnect or restart (replay, then a snapshot when history is
-' missing), and master failover under the lease.
+' mode), the store's reconnect or restart (replay from the Outbox, then from the local
+' event log after overflow; a snapshot only when local history is lost), and master
+' failover under the lease.
 ' Renders through scripts/render-diagrams.sh.
 !include style.puml
 
@@ -20,24 +21,23 @@ participant "Standby Master" as SMI #F1C232
 == WAN outage ==
 SA -> OB : sale commits;\nevent queued
 OB -x CFE : publish fails
-note over SA, CFE : full after one day: overflow mode; sales still commit to\nthe store inventory and local event log, but no event is queued
+note over SA, CFE : full after one day: overflow mode; the Outbox stops growing,\nand sales still commit to the store inventory and the local event log
 
 == Reconnect or restart ==
 SA -> SA : after a restart: rebuild\nfrom the local event log
 OB -> CFE : resync [secure]
-alt history complete (normal path)
+alt local history kept (normal path, outage of any length)
   OB -> CFE : replay from last acknowledged
-  CFE --> OB : BUSY + retry delay
-  note over CFE, SMI : admission budget: 5,000 events/s in total,\nlive first (within each store's order); at most 2,000 events/s per\nrecovering store; random start delay;\nBUSY + retry delay for excess replay
-else history missing
   opt after overflow mode
-    OB -> CFE : replay all the Outbox holds
+    OB -> CFE : then the rest from the local\nevent log (original IDs, sequences)
   end
+  note over CFE, SMI : admission budget: 5,000 events/s in total, live first (within\neach store's order); at most 2,000 events/s per recovering store;\nrandom start delay; BUSY + retry delay for excess replay
+else local history lost (e.g. disk failure)
   CFE --> SA : snapshot required
   SA -> CFE : Store Snapshot
   CFE -> CMI : replace figures
   CFE -> SMI : replace the store's figures (both masters)
-  note over CFE, SMI : the snapshot's open shipping orders also go to\nShipping-Order Fulfillment, which ignores an order\nit already holds (by order ID)
+  note over CFE, SMI : open orders also go to Shipping-Order Fulfillment\n(duplicates ignored by order ID); later events\npublish normally after the snapshot boundary
 end
 
 == Master failure ==
@@ -46,9 +46,10 @@ loop every 2 s
 end
 CMI ->x LM : fails just after renewing
 LM -> SMI : after expiry\n+ margin: numbered\npromote (grants lease)
-SMI -> LM : heartbeat (lease holder)
+SMI -> LM : heartbeat (keeps the lease)
+SMI -> SMI : catch up to the accepted\nposition, then serve queries
 CMI -> LM : late renewal, older\npromotion number: refused
-note over CFE, SMI : worst case about 17 s, inside AV-3's 30 s;\nthe CFE keeps accepting events
+note over CFE, SMI : worst case about 17 s plus the standby's catch-up,\nwithin AV-3's 30 s; the CFE keeps accepting events
 
 legend bottom
   Key: solid arrow = message; dashed = reply; x = failed; "alt" = alternatives; "opt" = optional;

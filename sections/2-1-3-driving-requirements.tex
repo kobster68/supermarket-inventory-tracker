@@ -26,9 +26,7 @@ Tactics,'' slides 8--9). The requirements state availability, performance,
 scalability, security and usability. We found the hidden requirements for
 modifiability, integrability and testability in the variable clients, the nested
 families and the external systems. Where the requirements give no number, the response
-measure is our own target, which we will confirm with the stakeholders. Each response
-states the effect, not the mechanism, in problem-level terms: the store system, the
-central system, the store-to-\DC link and the managers. Section~\ref{sec:views} names
+measure is our own target, which we will confirm with the stakeholders. Section~\ref{sec:views} names
 the parts of our solution, and Section~\ref{sec:analysis-results} derives the numbers.
 
 \begingroup
@@ -48,21 +46,21 @@ the parts of our solution, and Section~\ref{sec:analysis-results} derives the nu
   {The store loses its link to the \DC.}
   {The store-to-\DC link and the store system.}
   {Normal operation; the link is down for any length of time.}
-  {The store system keeps serving reads and updates against the store inventory. It keeps every outgoing event for delivery when the link returns. Section~\ref{sec:analysis-results} sizes the buffer.}
-  {Local reads and updates continue throughout the outage. For an outage of up to \BufferDays, every event recorded during the outage reaches the central system after the link returns. Section~\ref{sec:analysis-results} gives the catch-up time: about \BufferReplay for a full buffer. For a longer outage, the store's figures at the central system match the store after resynchronization. The separate limit on a local outage, at most 30 minutes, is unchanged.}
+  {The store system keeps serving reads and updates against the store inventory. It records every outgoing event locally and delivers each one when the link returns. Section~\ref{sec:analysis-results} sizes the store's storage.}
+  {Local reads and updates continue throughout the outage. After an outage of any length, every event recorded during the outage reaches the central system after the link returns. For one store recovering alone with the full per-store allowance, a full one-day buffer catches up in about \BufferReplay. A longer outage takes proportionally longer, and stores that recover at the same time share the central admission budget (Section~\ref{sec:analysis-results}). The separate limit on a local outage, at most 30 minutes, is unchanged.}
 \scenario{AV-2}
   {The store-to-\DC link or the central system (transient fault).}
   {An event, or the confirmation of its receipt, is lost between a store and the central system.}
   {The store system, the store-to-\DC link and the central system.}
   {Normal operation, 3 to 10 stores at full rate.}
   {The store system sends the event again until the central system confirms it. The central system applies each event once.}
-  {100\% of store events reach the \DC; 0 events lost; 0 events applied twice. In normal operation, delivery takes at most the \scnref{PERF-2} maximum. After an outage lasting \OutageLength, as in \scnref{PERF-4}, it takes at most \AvTwoWorstCase: \OutageLength until the link returns, plus up to \CatchupTarget for processing and acknowledgement. After an outage of more than \BufferDays, the resynchronization of \scnref{AV-1} applies.}
+  {100\% of store events reach the \DC; 0 events lost; 0 events applied twice. In normal operation, delivery takes at most the \scnref{PERF-2} maximum. After an outage lasting \OutageLength, as in \scnref{PERF-4}, it takes at most \AvTwoWorstCase: \OutageLength until the link returns, plus up to \CatchupTarget for processing and acknowledgement. After an outage of more than \BufferDays, delivery follows the catch-up of \scnref{AV-1}.}
 \scenario{AV-3}
   {An internal software fault at the \DC.}
   {The process that keeps the master record crashes.}
   {The master record and its database.}
   {Normal operation; stores keep sending events.}
-  {The central system keeps accepting and storing events. A current standby copy of the master record takes over.}
+  {The central system keeps accepting and storing events. A standby copy of the master record, kept up to date from the same events, takes over.}
   {The standby answers inventory queries within \FailoverBound of the failure; 0 events lost; store operation stops for 0 seconds.}
 \end{scngroup}
 \begin{scngroup}
@@ -141,11 +139,11 @@ the parts of our solution, and Section~\ref{sec:analysis-results} derives the nu
   {The store system shows the order that it raised. The manager checks it and confirms it.}
   {After at most 1 hour of training, 9 of 10 managers confirm an order without help in less than 5 minutes.}
 \scenario{USE-2}
-  {A \DC manager who is new to the system.}
+  {A store or \DC manager who is new to the system.}
   {Reads the lowest-stock, overstocked-item and family-value reports.}
   {The reporting function.}
   {Normal operation.}
-  {Each report shows its type, scope and units with the data.}
+  {Each report shows its type, scope and units with the data. A store manager's reports cover that store only.}
   {After at most 1 hour of training, managers answer 9 of 10 questions about the reports correctly.}
 \end{scngroup}
 \begin{scngroup}

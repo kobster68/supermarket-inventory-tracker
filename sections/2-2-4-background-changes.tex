@@ -1,18 +1,19 @@
 % Section 2.2.4 Summary of Background Changes Reflected in Current Version
-% Owner: Slice 4 (issue #20).
 \subsubsection{Summary of Background Changes Reflected in Current Version}
 \label{sec:background-changes}
 The design assumes sufficient stock at the \DC and excludes supplier and ERP
-integration and portability. Stores now raise replenishment orders and their
-managers confirm them before they go to the \DC. The product model separates the
+integration and portability. Stores now raise replenishment orders, and their
+managers confirm them before they go to the \DC and record the goods when they
+arrive. The product model separates the
 family hierarchy from product membership, so a product can belong to several
 families (Section~\ref{sec:module-view}).
 
 Events are routed by source and filtered by subscribers. Required subscriber
 acknowledgements determine when retained events can be released
 (Section~\ref{sec:iep}). Overflow mode keeps local sales running when the
-\Outbox fills, and a \StoreSnapshot restores central stock when replay history is
-missing. A standby master with lease-controlled takeover helps restore query
+\Outbox fills, and the store later replays the overflow-period events from its
+local event log. A \StoreSnapshot restores central stock only when a store's local
+history is lost. A standby master with lease-controlled takeover helps restore query
 service after a master process failure (Section~\ref{sec:cc-view}).
 
 The sizing and timing targets now cover simultaneous store recovery and maximum

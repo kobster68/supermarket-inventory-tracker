@@ -1,6 +1,6 @@
 % Section 6.2 Glossary
-% Seeded by Step 0 with the settled element and domain terms, one sentence each.
-% Slice 4 (issue #20) extends it. This is the one file under sections/ that writes the
+% The settled element and domain terms, one sentence each.
+% This is the one file under sections/ that writes the
 % multi-word element names in full (it defines them), so the element-name lint
 % excludes it.
 \begingroup
@@ -12,9 +12,9 @@
 \begin{multicols}{2}[\subsection{Glossary}\label{sec:glossary}]
 \raggedright
 \begin{description}[style=unboxed,leftmargin=1em,labelindent=0pt,itemsep=0.15pt,parsep=0pt]
-\item[Accepted position] The highest sequence number through which the CFE has durably accepted every message from a source.
+\item[Accepted position] The highest sequence number through which the CFE has durably accepted every message from a source. After a Store Snapshot, used only for lost local history, it moves to the snapshot boundary.
 \item[Acknowledgement] Confirmation of durable acceptance by the CFE or durable processing by a subscriber.
-\item[Applied position] The highest sequence number through which a subscriber has processed or deliberately ignored every message from a source.
+\item[Applied position] The highest sequence number through which a subscriber has processed or deliberately ignored every message from a source, or the boundary of a Store Snapshot it has installed.
 \item[At-least-once delivery] Under the stated recovery assumptions, each queued event arrives at least once and may arrive more than once.
 \item[Central Master Inventory] The central record of store and warehouse stock, maintained from inventory events.
 \item[Communications Front-End (CFE)] The DC event bus. It stores events before confirming acceptance and forwards them to subscribers.
@@ -25,6 +25,7 @@
 \item[Distribution Center (DC)] The central hub that ships products to stores and hosts the central inventory services.
 \item[External Analytics Client] A client outside the system that reads inventory through the Inventory Query Interface.
 \item[External system] A system outside our boundary that connects through a defined interface.
+\item[Goods receipt] The store manager's record that a shipment has arrived. It raises store stock through a positive inventory event that references the shipping order.
 \item[Heartbeat] A periodic message the active master sends to the Lease Monitor to renew its lease.
 \item[Idempotent processing] Applying an event's effect once even when the event arrives repeatedly. The receiver uses the event ID and records processing with the state change.
 \item[Inventory Event] A stock change with a stable ID, source, product, quantity change, timestamp and source sequence number.
@@ -33,27 +34,27 @@
 \item[Key view] The Components-and-Connectors view, which shows how the system's runtime parts interact.
 \item[Lease] Time-limited permission for the active master to serve inventory queries. It expires unless renewed.
 \item[Lease Monitor] The component on the second DC host that records heartbeats, grants the lease and promotes the standby after lease expiry.
-\item[Local event log] A durable record of committed sales used to rebuild local inventory. The store keeps it separately from the Outbox.
+\item[Local event log] A durable, ordered record of every event the store commits, with its event ID and sequence number, kept apart from the Outbox. The store rebuilds its inventory from it and replays from it the events that did not fit in the Outbox.
 \item[Local transaction] A group of changes that commit together within one local database.
-\item[Missing history] Events the central system needs to update a store's stock figures that the store can no longer replay.
+\item[Missing history] Events the central system needs to update a store's figures that the store can no longer replay because its local history is lost. A Store Snapshot then restores the store's central figures.
 \item[Module] A unit of code in the module decomposition view, related to other modules by containment or dependency.
 \item[Module decomposition view] The primary view of code modules and their relationships.
 \item[Outbox] A durable, ordered queue of inventory events and confirmed orders awaiting central acceptance.
-\item[Overflow mode] When the Outbox is full, sales still commit locally and advance the sequence. The store stops queuing new events and sends a Store Snapshot after reconnecting.
+\item[Overflow mode] When the Outbox is full, it stops growing; sales still commit to the store inventory and the local event log and advance the sequence. On reconnect the store replays the Outbox, then the later events from the local event log.
 \item[Per-source sequence] A persistent, consecutive number that orders inventory events and shipping orders from one source.
 \item[POS Adapter] The store component that turns point-of-sale records into inventory events.
-\item[Position] The highest sequence number in a source stream through which every message has been handled.
+\item[Position] The highest sequence number in a source stream through which every message has been handled. A Store Snapshot for lost local history moves it to the snapshot boundary.
 \item[Product family] A group that can contain subfamilies. Products can belong to several families and count once per family in reports.
 \item[Recovery time] The time from a failure until the affected service is usable again.
-\item[Reporting Client] A subscriber that provides reports on low stock, overstocked items and product family value.
+\item[Reporting Client] A subscriber that provides reports on low stock, overstocked items and product family value, chain-wide for DC managers and for one store for its store manager.
 \item[Shipping Order] A replenishment request raised when stock reaches its minimum and confirmed by the store manager before publication.
-\item[Shipping-Order Fulfillment] The DC subscriber that receives store shipping orders and presents them to the DC manager for fulfillment.
+\item[Shipping-Order Fulfillment] The DC subscriber that receives store shipping orders, presents them to the DC manager and records their fulfillment and dispatch.
 \item[Snapshot] A consistent copy of state at a known point. Recovery can resume with later events.
-\item[Standby Master Inventory] A second copy of master inventory that processes events continuously and serves queries after promotion.
+\item[Standby Master Inventory] A second copy of master inventory that processes the same events continuously and, once promoted and caught up, serves queries.
 \item[Store] One supermarket in the chain, with its own local inventory.
-\item[Store Agent] The component that records local stock changes, queues outgoing events and raises shipping orders for confirmation.
+\item[Store Agent] The component that records local stock changes, including sales and goods receipts, queues outgoing events and raises shipping orders for confirmation.
 \item[Store-Local Inventory] The store's own inventory record, which it updates locally.
-\item[Store Snapshot] Restores central stock when history is missing. It carries stock per product, open shipping orders and the source sequence position.
+\item[Store Snapshot] Restores a store's central figures and open shipping orders when its local history is lost, for example after a disk failure. It carries stock per product, open shipping orders and the source sequence position; the events before that position are not delivered individually.
 \item[Store-Tracking Client] A subscriber that follows inventory events to show store stock and status.
 \item[Subscriber] A consumer that receives authorized source streams and acknowledges its processing progress.
 \end{description}

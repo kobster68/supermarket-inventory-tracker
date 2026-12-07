@@ -2,7 +2,6 @@
 ' System-level context diagram for section 2.1.2.
 ' Renders through scripts/render-diagrams.sh.
 !include style.puml
-title Context diagram: the system and its environment
 
 left to right direction
 skinparam componentStyle rectangle
@@ -17,10 +16,10 @@ rectangle "**Supermarket Inventory Tracking System**" as SYS {
   rectangle "Distribution center" as DCB #F1C232
 }
 
-POS --> ST : one-way event stream:\nsales events
-SM --> ST : inventory queries,\norder confirmation
+POS --> ST : one-way event stream:\nsales, voids, cancellations
+SM --> ST : inventory queries,\norder confirmation,\ngoods receipt,\nstore-scoped reports
 ST --> DCB : inventory events, shipping orders\nover the WAN link [secure]\n
-DM --> DCB : queries and reports
+DM --> DCB : queries, reports,\norder dispatch
 ANLY --> DCB : read-only inventory\nqueries
 
 legend bottom

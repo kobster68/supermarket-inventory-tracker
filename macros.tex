@@ -62,12 +62,15 @@
 %                       promotes the standby.
 %   missing history     events the central system needs to bring its copy of a
 %                       store's figures up to date but the store can no longer
-%                       replay (lost local history, or overflow mode);
-%                       repaired by the store sending its Store Snapshot.
-%   overflow mode       the store state when its one-day buffer is full: sales still
-%                       commit to the store inventory in one local transaction and
-%                       advance the sequence, but no new event is queued; on reconnect
-%                       the store sends its Store Snapshot.
+%                       replay because its local history is lost (for example a
+%                       disk failure); repaired by the store sending its Store
+%                       Snapshot. Overflow mode does not cause missing history.
+%   overflow mode       the store state when its one-day Outbox is full: the Outbox
+%                       stops growing; sales still commit to the store inventory and
+%                       the local event log in one local transaction and advance the
+%                       sequence; on reconnect the store replays the Outbox, then the
+%                       later events from the local event log with their original
+%                       event IDs and sequence numbers.
 %   compensating event  a new event that reverses the effect of an earlier one (for
 %                       example a voided line adds the stock back); an event already
 %                       recorded is never changed or withdrawn.
@@ -79,7 +82,7 @@
 %   * 100 inventory events/s per store at peak; 1,000/s live at the DC for ten stores.
 %   * Store buffer: one day at peak = 8,640,000 events (about 2.2 GB at an assumed
 %     256 bytes per stored event); replaying a full buffer takes about 76 minutes at
-%     2,000 events/s, net of the store's 100/s live traffic (8.64 M / 1,900/s). Beyond one day: overflow mode, then Store Snapshot on reconnect.
+%     2,000 events/s, net of the store's 100/s live traffic (8.64 M / 1,900/s). Beyond one day: overflow mode; the rest replays from the local event log, about 76 minutes per further day for one store recovering alone.
 %   * Central admission budget: 5,000 events/s in total, live events first, each
 %     recovering store capped at 2,000 events/s. Ten stores after a 30-minute DC-side
 %     outage (1.8 M events) catch up in about 7.5 minutes, net of

@@ -7,7 +7,7 @@
 \setlength{\emergencystretch}{3em}
 \paragraph{\IEP interface summary.}\label{sec:iep}
 The \CFE provides six operations to authenticated publishers and subscribers:
-\opPublish submits the next message or an unchanged retry; \opAck confirms durable
+\opPublish submits the next messages or unchanged retries; \opAck confirms durable
 acceptance or application; \opSubscribe opens an authorized source stream;
 \opUnsubscribe removes its delivery obligation; \opReplay requests retained messages;
 and \opResync compares durable positions and identifies missing history.
@@ -23,6 +23,9 @@ records how far a subscriber has processed everything, including messages it loc
 ignores. The \CFE persists a message, its identity and accepted position before
 acknowledging it. Subscribers persist effects, duplicate-detection state and applied
 position before acknowledging. Positions advance cumulatively and never move backwards.
+After a \StoreSnapshot, which is used only when a store's local history is lost, the
+accepted and applied positions move to the snapshot boundary; the snapshot's figures
+then cover the earlier events of the lost period.
 
 If message 42 fails at a subscriber, its applied position stays at 41 even if 43
 was processed. The \CFE redelivers from 42; the subscriber ignores 43 as a duplicate
@@ -37,8 +40,9 @@ acknowledged through its sequence, with no extra retention window. New subscript
 start after the current accepted position; disconnected subscriptions retain their
 obligations. With no relevant subscriptions, accepted messages may be pruned immediately.
 Delivery is at least once under eventual connectivity, retry, capacity and recoverable
-storage. When the store buffer fills, sales still commit locally and advance the
-sequence, but no new event is queued; reconnect uses a \StoreSnapshot.
+storage. When the \Outbox fills, sales still commit to the store inventory and the
+local event log; on reconnect the store replays the \Outbox and then the later events
+from that log. A \StoreSnapshot is used only when the store's local history is lost.
 Local transactions, unchanged retries, replay and snapshot recovery are explained in
 Section~\ref{sec:cc-view}.
 

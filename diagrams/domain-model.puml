@@ -1,20 +1,19 @@
 @startuml
 ' Class diagram decomposing the Common module's Domain Model.
-' Authored in issue #9. Renders through scripts/render-diagrams.sh.
+' Renders through scripts/render-diagrams.sh.
 ' The GoF Composite applies only to the family hierarchy, which is a tree: a family has
 ' at most one parent and any number of sub-families. Products are not part of the
 ' Composite; they join families through a separate many-to-many membership association.
 ' Every association carries multiplicities; the key names each relation type.
 !include style.puml
-title Domain model: class diagram of the Common module
 
 skinparam class {
   BackgroundColor #FFFFFF
   BorderColor #203864
   AttributeFontColor #15243B
 }
-skinparam nodesep 16
-skinparam ranksep 32
+skinparam nodesep 10
+skinparam ranksep 40
 
 together {
   class Product {
@@ -67,12 +66,15 @@ together {
 ProductFamily "0..1" o-- "0..*" ProductFamily : sub-families >
 ProductFamily "0..*" --> "0..*" Product : members >
 note top of ProductFamily
-  GoF Composite over the family hierarchy only: a family
-  has at most one parent, so the hierarchy is a tree.
-  Membership is a separate many-to-many association, so
-  a product may belong to several families. totalValue()
-  walks the sub-families and counts each product once
-  per family.
+  GoF Composite over the family
+  hierarchy only: a family has at
+  most one parent, so the hierarchy
+  is a tree. Membership is a separate
+  many-to-many association, so a
+  product may belong to several
+  families. totalValue() walks the
+  sub-families and counts each
+  product once per family.
 end note
 
 ' ---- holders and the stock they carry ------------------------------------------
@@ -83,7 +85,7 @@ InventoryLevel "0..*" --> "1" Product : of >
 
 ' ---- events reference their source holder and product --------------------------
 InventoryEvent "0..*" --> "1" StockHolder : source >
-InventoryEvent "0..*" --> "1" Product : product >
+Product "1" <-- "0..*" InventoryEvent : < product
 
 ' ---- shipping orders: raised at a store, fulfilled by the DC --------------------
 Store "1" --> "0..*" ShippingOrder : raises >
@@ -95,7 +97,7 @@ ShippingOrderLine "0..*" --> "1" Product : item >
 Report "0..*" --> "1" ReportType : kind >
 Report "0..*" ..> "0..1" ProductFamily : scopes >
 
-legend right
+legend bottom
 |= Notation |= Meaning |
 | class box | a domain type in the Domain Model module |
 | triangle (hollow) | generalization (is-a) |
