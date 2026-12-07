@@ -139,7 +139,7 @@ within the recovery target under the shared admission budget
 (Section~\ref{sec:analysis-results}).
 
 For \scnref{AV-3}, test whether the estimated worst case of about
-\FailoverWorstCase holds under load and meets the \FailoverBound target
+\FailoverWorstCase plus the standby's catch-up holds under load and meets the \FailoverBound target
 (Section~\ref{sec:analysis-results}). Check how far the standby falls behind
 and how long it takes to catch up after a promote,
 that only one master serves queries during a network partition, and that state

@@ -25,7 +25,9 @@ The local event log keeps every committed event with its event ID and sequence
 number, and it is the replay source beyond the \Outbox. At peak it grows by about
 \BufferSize per day, so a store that keeps 30 days of history needs about 66~GB.
 The store never removes an event from the log before the \CFE has accepted it, so a
-longer outage uses more space and loses no event.
+longer outage uses more space and loses no event. Before it removes older accepted events,
+the store writes a durable inventory checkpoint with the sequence number it covers, so a
+local rebuild starts from the checkpoint and replays only the later events.
 
 An outage of \OutageLength produces 180{,}000 buffered events per store in the
 \scnref{PERF-4} test.

@@ -29,7 +29,7 @@ OB -> CFE : resync [secure]
 alt local history kept (normal path, outage of any length)
   OB -> CFE : replay from last acknowledged
   opt after overflow mode
-    SA -> CFE : replay the rest from the local\nevent log (original IDs, sequences)
+    OB -> CFE : then the rest from the local\nevent log (original IDs, sequences)
   end
   note over CFE, SMI : admission budget: 5,000 events/s in total, live first (within\neach store's order); at most 2,000 events/s per recovering store;\nrandom start delay; BUSY + retry delay for excess replay
 else local history lost (e.g. disk failure)
@@ -46,10 +46,10 @@ loop every 2 s
 end
 CMI ->x LM : fails just after renewing
 LM -> SMI : after expiry\n+ margin: numbered\npromote (grants lease)
-SMI -> SMI : catch up to the\naccepted position
-SMI -> LM : heartbeat; serves queries
+SMI -> LM : heartbeat (keeps the lease)
+SMI -> SMI : catch up to the accepted\nposition, then serve queries
 CMI -> LM : late renewal, older\npromotion number: refused
-note over CFE, SMI : worst case about 17 s, inside AV-3's 30 s;\nthe CFE keeps accepting events
+note over CFE, SMI : worst case about 17 s plus the standby's catch-up,\nwithin AV-3's 30 s; the CFE keeps accepting events
 
 legend bottom
   Key: solid arrow = message; dashed = reply; x = failed; "alt" = alternatives; "opt" = optional;

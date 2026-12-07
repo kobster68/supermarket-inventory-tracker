@@ -81,7 +81,7 @@ The supplied position is nonnegative and exclusive. Publisher sends 1--100 order
 messages after its saved position, first from its \Outbox and then from its local
 event log; each follows \opPublish, with the first failed entry reported.
 Subscriber identifies an owned active subscription, omits messages and supplies its
-durable position. Return all subsequent retained messages through a captured accepted position and \texttt{scannedThrough}; live delivery resumes without gaps. Acknowledge
+durable position. Each response returns the next retained messages, at most 100, with \texttt{scannedThrough}; the subscriber repeats \opReplay until \texttt{scannedThrough} reaches the accepted position captured at the first request, and only then does live delivery resume, without gaps. Acknowledge
 only after processing/ignoring every returned message. Retries may duplicate delivery.
 \item[\opResync\texttt{(role, source, lastKnownSequence, subscriptionId?, latestSequence?, retainedFrom?, historyLost?)}]
 Authorized peer compares its durable nonnegative position with the returned

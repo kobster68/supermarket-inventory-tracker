@@ -197,7 +197,7 @@ holds their events in order, so the store inventory stays readable and updatable
 growing, and each sale still commits to the \StoreLocalInventory and the local event
 log in one local transaction and advances the sequence. On reconnect the \Outbox runs
 \opResync, then \opReplay from the last acknowledged event. After overflow mode the
-\StoreAgent continues the replay from the local event log, sending the overflow-period
+\Outbox continues the replay from the local event log, sending the overflow-period
 events with their original event IDs and sequence numbers. Every event therefore
 reaches the central system individually, whatever the length of the outage
 (\scnref{AV-1}, \scnref{AV-2}, \scnref{TEST-1}). When many stores reconnect at once, the \CFE admits at most \AdmissionBudget in total.
@@ -216,9 +216,10 @@ unrenewed, even if it is still running. It times the lease from the moment it se
 heartbeat, so it stops no later than the \LeaseMonitor's expiry. The \LeaseMonitor waits
 for the lease to expire plus a small margin for clock drift, then sends a numbered
 promote to the \StandbyMaster. The promote grants the lease to the standby. The
-standby applies the same events continuously, so it is normally close behind; it first
-applies any events up to the \CFE's accepted position, then starts serving queries and
-sends its own heartbeats to the \LeaseMonitor. Its measured catch-up time adds to the
+standby starts sending its own heartbeats to the \LeaseMonitor at once, so its lease
+stays valid. It applies the same events continuously, so it is normally close behind; it
+applies any remaining events up to the \CFE's accepted position and starts serving
+queries only when it has caught up and holds a valid lease. Its measured catch-up time adds to the
 failover time and must fit inside \FailoverBound. The \LeaseMonitor refuses any renewal that carries an
 older promotion number, so a master that was cut off and comes back cannot serve again.
 Query clients that time out or are refused retry the other master until one answers.
@@ -232,7 +233,8 @@ state, replays the events it missed from the \CFE and rejoins as the standby.
 
 \emph{Store recovery.} After a
 store restart (\scnref{TEST-2}) the \StoreAgent rebuilds the \StoreLocalInventory from
-its local event log and then resyncs like a reconnecting store. Replay is the path
+its latest durable inventory checkpoint plus the local event log after that checkpoint's
+sequence number, and then resyncs like a reconnecting store. Replay is the path
 after an outage of any length: first what the \Outbox holds, then any later events
 from the local event log. A store sends its \StoreSnapshot only when its local history
 is lost, for example after a disk failure and a restore from backup. It reports the
