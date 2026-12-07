@@ -21,7 +21,7 @@ external system.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.9\linewidth,height=0.29\textheight,keepaspectratio]{context}
+\includegraphics[width=\linewidth,height=0.5\textheight,keepaspectratio]{context}
 \caption{Components and Connectors view type: system context diagram.}
 \label{fig:context}
 \end{figure}
@@ -32,7 +32,7 @@ external system.
 \begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.17\linewidth}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.22\linewidth}|}
 \hline
 \textbf{External system} & \textbf{Comes in} & \textbf{Goes out} & \textbf{How often}\\\hline
-POS system (one per store) & A one-way stream of sales events, one for each product scan. & Nothing. & Each scan; up to 100 events per second per store.\\\hline
+POS system (one per store) & A one-way stream of three record types: a sale line for each product scan, a void of an earlier line, and a cancellation of a whole checkout. Each record carries the store, checkout and line identifiers, the product, the quantity and the time; a void or cancellation names the checkout and line it reverses. & Nothing. & Each scan, void or cancellation; up to 100 events per second per store.\\\hline
 \AnalyticsClient (future) & Read-only queries about stock levels, product families and store totals. & Query results from the master record. & On demand, when the client asks.\\\hline
 \end{tabularx}
 \caption{Information exchanged with each external system.}

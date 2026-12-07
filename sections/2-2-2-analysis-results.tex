@@ -1,16 +1,15 @@
 % Section 2.2.2 Analysis Results
-% Owner: Slice 4 (issue #20).
 \subsubsection{Analysis Results}
 \label{sec:analysis-results}
 
 These calculations set capacity and timing targets for load and recovery tests.
 
 \paragraph{Local availability.}
-Each store must be able to access its local inventory at least 99\% of the time.
-For example, over 30 days, the 1\% downtime allowance is 432 minutes in total
+Each store must be able to access its local inventory at least 99\% of the time,
+measured over a rolling 30 days. Downtime is any period in which the store cannot
+read or update its own inventory, so a WAN outage counts only if the store also
+loses that access. The 1\% allowance is 432 minutes in any 30 days
 (Bass et al. 53). Each local inventory outage must also end within 30 minutes.
-A WAN outage counts as local downtime only if the store loses access to its own
-inventory. Agree on the measurement period and how to count downtime before testing.
 
 \paragraph{Store buffer capacity.}
 Each store's \Outbox holds \BufferDays of inventory events at \StorePeakRate,
@@ -20,15 +19,21 @@ or \BufferEvents:
 \]
 At an assumed \EventSize per stored event, this requires about \BufferSize.
 Allow additional space for existing queued work, confirmed shipping orders,
-storage overhead and headroom. The local inventory and its separate recovery log
-also need storage.
+storage overhead and headroom.
+
+The local event log keeps every committed event with its event ID and sequence
+number, and it is the replay source beyond the \Outbox. At peak it grows by about
+\BufferSize per day, so a store that keeps 30 days of history needs about 66~GB.
+The store never removes an event from the log before the \CFE has accepted it, so a
+longer outage uses more space and loses no event.
 
 An outage of \OutageLength produces 180{,}000 buffered events per store in the
 \scnref{PERF-4} test.
-If the \Outbox fills, overflow mode keeps local sales running and uses a
-\StoreSnapshot after reconnection, following the recovery sequence in
-Section~\ref{sec:cc-view}. Snapshot recovery restores current stock figures without
-reconstructing the omitted event history.
+If the \Outbox fills, overflow mode keeps local sales running: the \Outbox stops
+growing, and each sale still commits to the store inventory and the local event log.
+On reconnect the store replays the \Outbox and then the overflow-period events from
+the local event log, with their original event IDs and sequence numbers
+(Section~\ref{sec:cc-view}).
 
 \paragraph{Post-outage catch-up (\scnref{PERF-4}).}
 \scnref{PERF-4} gives every required consumer \CatchupTarget to process and
@@ -52,11 +57,13 @@ To fully catch up within \CatchupTarget, the central system must process at leas
 The shared budget leaves capacity above this minimum and keeps the total admission
 bounded when all ten stores reconnect.
 
-A full one-day buffer takes about \BufferReplay to clear when its store receives
-the full \RecoveryCap allowance and continues generating \StorePeakRate:
-\(8{,}640{,}000/(2{,}000-100)\) seconds. Concurrent recovery can reduce that store's
-share and lengthen this time. The \scnref{PERF-4} deadline covers recovery from
-an outage of \OutageLength. Longer outages need a separate recovery allowance.
+A full one-day buffer takes about \BufferReplay to clear when its store recovers
+alone with the full \RecoveryCap allowance and continues generating \StorePeakRate:
+\(8{,}640{,}000/(2{,}000-100)\) seconds. Each further day of outage adds about
+\BufferReplay, because the overflow events replay from the local event log at the
+same rate. Stores that recover at the same time share the admission budget, which
+lowers each store's share and lengthens this time. The \scnref{PERF-4} deadline
+covers recovery from an outage of \OutageLength.
 
 These estimates assume fair sharing and sustained processing through every
 required consumer. Startup delays, retries, other event types and subscriber
@@ -79,8 +86,10 @@ their \Outbox and retry later.
 
 \paragraph{Standby capacity.}
 Size the \StandbyMaster host to apply incoming inventory events, serve queries after
-failover, and copy state to a recovering master. Measure how far it falls behind
-under load, since that affects how current its answers are when it takes over.
+failover, and copy state to a recovering master. The standby applies the same events
+continuously. After a promote it serves queries only once its applied position has
+caught up with the \CFE's accepted position. Measure its lag under load: the
+catch-up time adds to the failover time below.
 
 \paragraph{Master failover time (\scnref{AV-3}).}
 The active master sends a heartbeat every \HeartbeatInterval to renew its
@@ -90,8 +99,9 @@ standby may have to wait for the full lease to expire. Allow 1~s for clock drift
 (\(10+1+1+5\) seconds), within the \FailoverBound target. The wait for the next
 heartbeat falls within the lease period.
 
-The estimate assumes the \LeaseMonitor is available and the standby is ready to
-serve queries. Test from the master process crash to the first successful query
+The estimate assumes the \LeaseMonitor is available. The standby's catch-up after
+the promote must fit in the remaining 13~s of the \FailoverBound target. Test from
+the master process crash to the first successful query
 through the standby under load. See Section~\ref{sec:cc-view} for how takeover
 works and what happens if the second \DC host fails.
 

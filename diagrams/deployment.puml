@@ -6,11 +6,11 @@ skinparam nodesep 12
 skinparam ranksep 8
 node "External POS system\n(one per store)" as POS <<external>> #6FA8DC
 rectangle "Supermarket Inventory Tracking System" {
- node "Store node (one of N)\n----\nRuntime components:\nPOS Adapter\nStore Agent (supervised)\n----\nDurable state:\nStore-Local Inventory, Outbox\nRecovery log / snapshot\nApplied positions" as STORE <<device>> #93C47D
+ node "Store node (one of N)\n----\nRuntime components:\nPOS Adapter\nStore Agent (supervised)\n----\nDurable state:\nStore-Local Inventory, Outbox\nLocal event log (replay source)\nApplied positions" as STORE <<device>> #93C47D
 
  cloud "WAN\n(internal system link)" as WAN
  cloud "DC network" as DC_NETWORK
- node "Primary DC node\n----\nRuntime components:\nCommunications Front-End\nDC Agent\nCentral Master Inventory\nShipping-Order Fulfillment\nStore-Tracking Client\nReporting Client\n----\nDurable state:\nCFE event store\nMaster inventory database\nSource / subscription positions\nCheckpoints and duplicate IDs" as PRIMARY <<device>> #F1C232
+ node "Primary DC node\n----\nRuntime components:\nCommunications Front-End\nDC Agent\nCentral Master Inventory\nShipping-Order Fulfillment\nStore-Tracking Client\nReporting Client\n----\nDurable state:\nCFE event store\nMaster inventory database\nSource / subscription positions\nCheckpoints and duplicate IDs\nDC Agent sequence, pending events\nFulfillment order records" as PRIMARY <<device>> #F1C232
  node "Second DC host\n----\nRuntime components:\nStandby Master Inventory\nLease Monitor\n----\nDurable state:\nMaster inventory database copy\nApplied positions, duplicate IDs\nLease / promotion records" as SECOND <<device>> #F1C232
 
 }

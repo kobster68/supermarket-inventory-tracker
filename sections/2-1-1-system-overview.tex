@@ -13,7 +13,10 @@ per second. If a cashier voids a line or cancels a checkout, the store system re
 compensating event that adds the stock back. When the store inventory of a
 product falls to its minimum stock quantity, the store system creates a shipping order to
 the \DC. The store manager confirms the order, and the \DC fulfils it by shipping more
-product to the store. Thus, each shipping order starts at a store.
+product to the store; the shipment lowers the \DC's stock. When the goods arrive, the
+store manager records the receipt, which raises the store inventory and, through the
+normal event path, the store's stock in the master record. Thus, each shipping order
+starts at a store.
 
 We assume that the \DC always has enough stock to satisfy each shipping order. How product
 reaches the \DC is outside the scope of this system.
@@ -27,5 +30,6 @@ architecture admits a new query client (\scnref{INT-1}, \scnref{MOD-1}).
 
 Products belong to product families, and a family can contain other families to any
 depth. A product may belong to more than one family, and the family-value report counts it
-once per family it is in. Managers ask for three types of report: the lowest-stock items,
-the overstocked items, and the total value of a product family.
+once per family it is in. Store and \DC managers ask for three types of report: the
+lowest-stock items, the overstocked items, and the total value of a product family. A
+store manager gets these reports for that store only.

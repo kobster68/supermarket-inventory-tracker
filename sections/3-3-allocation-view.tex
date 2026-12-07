@@ -34,8 +34,8 @@ and operating-system choices must be validated against those requirements.
 \begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.19\linewidth}|>{\raggedright\arraybackslash}X|}
 \hline
 \textbf{Node/link} & \textbf{Allocation and properties}\\\hline
-Store node ($\times N$) & Hosts \POSAdapter and \StoreAgent; durable storage holds \StoreLocalInventory, \Outbox and local recovery history. Sustain \StorePeakRate locally (\scnref{PERF-1}). Buffer \BufferDays at peak: \BufferEvents, about \BufferSize at an assumed \EventSize per event. Beyond that, overflow mode keeps sales available and requires a \StoreSnapshot on reconnect (Section~\ref{sec:cc-view}). Support up to \RecoveryCap during recovery; sizing is explained in Section~\ref{sec:analysis-results}.\\\hline
-Primary \DC node & Hosts \CFE, \DCAgent, \CentralMasterInventory, \ShippingOrderFulfillment, \StoreTrackingClient and \ReportingClient. Durable storage holds accepted messages, the master inventory, source/subscription positions and duplicate-detection state. Sized and load-tested for ten stores from the start: \DCLiveRate live, \AdmissionBudget during recovery, about \DCDeliveries across five subscribers (Section~\ref{sec:analysis-results}). Adding stores changes configuration only. These are provisioning and validation requirements.\\\hline
+Store node ($\times N$) & Hosts \POSAdapter and \StoreAgent; durable storage holds \StoreLocalInventory, \Outbox and the local event log. Sustain \StorePeakRate locally (\scnref{PERF-1}). The \Outbox buffers \BufferDays at peak: \BufferEvents, about \BufferSize at an assumed \EventSize per event. Beyond that, overflow mode keeps sales available, and the local event log is the replay source for the rest (Section~\ref{sec:cc-view}). The log is sized for the store's retention period, about \BufferSize per day at peak, and keeps every event the \CFE has not yet accepted. Support up to \RecoveryCap during recovery; sizing is explained in Section~\ref{sec:analysis-results}.\\\hline
+Primary \DC node & Hosts \CFE, \DCAgent, \CentralMasterInventory, \ShippingOrderFulfillment, \StoreTrackingClient and \ReportingClient. Durable storage holds accepted messages, the master inventory, source/subscription positions and duplicate-detection state, the \DCAgent's sequence and pending events, the fulfillment order records, and each subscriber's applied position and processed-event records. Sized and load-tested for ten stores from the start: \DCLiveRate live, \AdmissionBudget during recovery, about \DCDeliveries across five subscribers (Section~\ref{sec:analysis-results}). Adding stores changes configuration only. These are provisioning and validation requirements.\\\hline
 Second \DC host & Runs \StandbyMaster and \LeaseMonitor. Its durable storage holds the standby inventory, applied positions, duplicate-detection state and lease/promotion records. The standby receives events through its own \CFE subscription and serves \InventoryQuery after promotion. The host must support live delivery, queries and recovery state transfer (\scnref{AV-3}).\\\hline
 \DC network & Carries \IEP delivery/acknowledgement, master state transfer and failover coordination. Network \IEP and \InventoryQuery connections use TLS 1.3 with mutual certificates, including inside the \DC; protect recovery transfer likewise.\\\hline
 WAN link & Internal store-to-\DC path for the \IEP, protected by TLS 1.3 with mutual certificates (\scnref{SEC-2}). Outage behavior follows \scnref{AV-1}.\\\hline
@@ -47,11 +47,13 @@ External analytics node & Hosts the \AnalyticsClient outside our boundary. Uses 
 \end{table}
 
 \paragraph{Persistence and failure assumptions.}
-Durable storage survives process restarts. Store-local inventory and recovery
-history support local rebuilding; acknowledged \Outbox entries can be pruned without
-removing that history. The \CFE event store retains accepted messages needed by active
-subscriptions. Both master databases retain inventory, applied positions and
-duplicate-detection state. Local transactions and recovery follow
+Durable storage survives process restarts. The local event log supports local
+rebuilding and replay beyond the \Outbox; acknowledged \Outbox entries can be pruned
+without removing that history. The \CFE event store retains accepted messages needed by
+active subscriptions. Both master databases retain inventory, applied positions and
+duplicate-detection state. Every other subscriber keeps its applied position and
+processed-event records, \ShippingOrderFulfillment also keeps its order records, and the
+\DCAgent keeps its sequence, pending events and accepted position. Local transactions and recovery follow
 Section~\ref{sec:cc-view}; acknowledgement and retention rules follow
 Section~\ref{sec:iep}.
 

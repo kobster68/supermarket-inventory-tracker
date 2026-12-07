@@ -1,5 +1,4 @@
 % Section 2.2.1 Architectural Approaches
-% Owner: Slice 4 (issue #20).
 \subsubsection{Architectural Approaches}
 \label{sec:approaches}
 
@@ -39,16 +38,19 @@ and central stock can fall behind during an outage. Delivery depends on
 recoverable records, sufficient capacity and eventual reconnection.
 
 \paragraph{Recovery decisions.}
-Escalating restart (60--61) lets the store restore local access after a process
-crash. A supervised restart rebuilds inventory from the store's durable log,
-which remains available after the \Outbox releases acknowledged events.
+Escalating restart (60--61) restores local access in steps. A supervisor first
+restarts the \StoreAgent process, which rebuilds the store inventory from the local
+event log. If the process keeps failing, operators restart the store host and
+rebuild from the same log. If the storage itself has failed, they restore the store
+from backup. The local event log stays available after the \Outbox releases
+acknowledged events.
 
-For \scnref{AV-1}, replay delivers individual events when the required history
-is available. State resynchronization (60) uses a \StoreSnapshot to restore
-central stock figures and carry open shipping orders when that history is missing.
-This adds transfer and reconciliation work. The snapshot preserves current stock
-figures while the individual events from the missing period remain unavailable
-for central replay.
+For \scnref{AV-1}, replay delivers individual events after an outage of any length:
+first from the \Outbox, then from the local event log for the overflow period.
+State resynchronization (60) is used only when a store's local history is lost, for
+example after a disk failure. A \StoreSnapshot then restores the store's central
+figures and open shipping orders. This is the one exception to individual delivery:
+the events of the lost period reach the central system only as the snapshot's totals.
 
 For \scnref{AV-3}, the Redundant spare tactic (59) uses Active redundancy
 (hot spare, 66--67). Keeping the \StandbyMaster current lets queries resume
@@ -76,8 +78,8 @@ Section~\ref{sec:analysis-results} gives sizing and timing targets.
 \hline
 \textbf{Scenarios} & \textbf{Tactics and patterns} & \textbf{Design and trade-offs}\\\hline
 \scnref{AV-1}
-& Graceful degradation (60), State resynchronization, Escalating restart
-& The store keeps working through WAN outages and recovers after a local process failure. Local storage still limits operation (Section~\ref{sec:cc-view}).\\\hline
+& Graceful degradation (60), Escalating restart, State resynchronization (lost local history only)
+& The store keeps working through WAN outages, replays every event afterwards and recovers after a local failure. Local storage still limits operation (Section~\ref{sec:cc-view}).\\\hline
 \scnref{AV-2}
 & Transactions, Retry, Publish-Subscribe
 & Local transactions and retries with the original event ID protect queued sales. Durable records and duplicate checks add work (Sections~\ref{sec:cc-view} and~\ref{sec:iep}).\\\hline
@@ -126,9 +128,11 @@ Section~\ref{sec:analysis-results} gives sizing and timing targets.
 \endgroup
 
 \paragraph{Validation and remaining risks.}
-Test that a store keeps recording sales in overflow mode and that its central
-stock matches local stock after resynchronization (\scnref{AV-1}). Local sales
-still depend on working storage with room for the inventory and recovery log.
+Test that a store keeps recording sales in overflow mode, that every
+overflow-period event reaches the central system from the local event log after
+reconnect, and that central stock then matches local stock (\scnref{AV-1}). Local
+sales still depend on working storage with room for the inventory and the local
+event log.
 For \scnref{PERF-4}, test all ten stores reconnecting while sales continue.
 Check that every required consumer processes and acknowledges the backlog
 within the recovery target under the shared admission budget
@@ -136,7 +140,8 @@ within the recovery target under the shared admission budget
 
 For \scnref{AV-3}, test whether the estimated worst case of about
 \FailoverWorstCase holds under load and meets the \FailoverBound target
-(Section~\ref{sec:analysis-results}). Check how far the standby falls behind,
+(Section~\ref{sec:analysis-results}). Check how far the standby falls behind
+and how long it takes to catch up after a promote,
 that only one master serves queries during a network partition, and that state
 transfer stays consistent while new events arrive. If the second \DC host
 fails, a healthy master on the primary host cannot renew its lease and stops
