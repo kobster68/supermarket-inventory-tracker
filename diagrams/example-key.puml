@@ -30,7 +30,7 @@ CFE -- IEPIF
 OB --> IEPIF : <<pub-sub>> publish\nIEP / TLS 1.3 [secure]
 IEPIF --> OB : <<pub-sub>> acknowledge
 CFE --> SUB : <<pub-sub>> notify
-SUB --> CFE : <<pub-sub>> ack (cursor)
+SUB --> CFE : <<pub-sub>> ack (position)
 
 legend right
 |= Notation |= Meaning |

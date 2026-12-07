@@ -1,6 +1,5 @@
 % Section 3 (Views) introduction
-% Boilerplate carried by Step 0: names the three view categories and classifies the
-% delivered view. Slice 2 (issue #3) completes the view itself (Section 3.1).
+% Names the three view categories and lists the views this document contains.
 This section presents the architecture as views. Following the fourth edition of
 \emph{Software Architecture in Practice} and the SEI Views and Beyond template,
 architectural views fall into three categories according to the kind of element they
@@ -13,22 +12,20 @@ show (Bass, Clements, and Kazman 333; ``Software Architecture Document Template,
   \item \textbf{Allocation views}, which map software elements onto the environment
   in which they are built and run.
 \end{itemize}
-The assignment requires all three. The first draft delivered two of them: the
-module decomposition view as the primary view (its decomposition only; later module
-views grow from it) and the C\&C view of the runtime system in full as the key view.
-This second draft adds the Allocation view in Section~\ref{sec:allocation-view}. The table below classifies each
-required view and records its status, so that the required structure is visible even
-in a draft.
+We document one view of each category: the module decomposition view as the primary
+view (Section~\ref{sec:module-view}), the C\&C view of the runtime system as the key view
+(Section~\ref{sec:cc-view}) and the Allocation view (Section~\ref{sec:allocation-view}).
+The table below classifies them.
 
 \begin{center}
 \small
 \setlength{\tabcolsep}{4pt}
-\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.17\linewidth}|c|c|c|>{\raggedright\arraybackslash}p{0.15\linewidth}|}
+\begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}p{0.25\linewidth}|>{\raggedright\arraybackslash}p{0.15\linewidth}|}
 \hline
-\textbf{Name of view} & \textbf{Viewtype} & \textbf{Module?} & \textbf{C\&C?} & \textbf{Allocation?} & \textbf{Status}\\\hline
-Runtime C\&C view (key view) & Components-and-Connectors & No & Yes & No & Delivered in this draft (Section~\ref{sec:cc-view})\\\hline
-Module decomposition view (primary view) & Module & Yes & No & No & Delivered in this draft (decomposition only; Section~\ref{sec:module-view})\\\hline
-Allocation view & Allocation & No & No & Yes & Delivered in this draft (Section~\ref{sec:allocation-view})\\\hline
+\textbf{Name of view} & \textbf{Viewtype} & \textbf{Section}\\\hline
+Runtime C\&C view (key view) & Components-and-Connectors & \ref{sec:cc-view}\\\hline
+Module decomposition view (primary view) & Module & \ref{sec:module-view}\\\hline
+Allocation view & Allocation & \ref{sec:allocation-view}\\\hline
 \end{tabularx}
 \end{center}
 
