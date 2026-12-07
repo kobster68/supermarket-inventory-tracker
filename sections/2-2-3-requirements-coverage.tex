@@ -2,12 +2,10 @@
 % Owner: Slice 4 (issue #20).
 \subsubsection{Requirements Coverage}
 \label{sec:requirements-coverage}
-We trace the brief's requirements to scenarios, tactics and responsible elements below.
-These are design mappings, not evidence that the requirements have been demonstrated.
-Tactic definitions, textbook pages and decision status appear in
-Section~\ref{sec:approaches}; (P) marks a proposed refinement. Pattern names below
-refer to Publish-Subscribe (Bass, Clements, and Kazman 129--130), Client-Server
-(126--127), Active redundancy (hot spare, 66--67) and Composite (Gamma et al. 163).
+The tables link requirements to scenarios and the parts of the design that
+address them. Section~\ref{sec:approaches} explains the tactics and patterns,
+and (P) marks a proposed refinement. Section~\ref{sec:analysis-results} gives
+the sizing and timing targets to validate.
 
 \begingroup
 \footnotesize
@@ -21,7 +19,7 @@ refer to Publish-Subscribe (Bass, Clements, and Kazman 129--130), Client-Server
 Local sales and central store/warehouse inventory.\newline
 \scnref{PERF-1}, \scnref{AV-1}, \scnref{AV-3}
 & Transactions; Retry
-& \POSAdapter feeds the \StoreAgent. One local transaction commits stock, sequence and the outgoing event; \CentralMasterInventory consumes store and \DCAgent events.\\\hline
+& The \StoreAgent records sales locally. The \CentralMasterInventory uses store and \DCAgent events to track stock (Section~\ref{sec:cc-view}).\\\hline
 Store-raised orders at minimum stock; store-manager confirmation.\newline
 \scnref{USE-1}
 & Maintain task model
@@ -38,10 +36,10 @@ Lowest-stock, overstock and family-value reports.\newline
 \scnref{PERF-3}, \scnref{USE-2}
 & Increase efficiency of resource usage (P); Maintain task model (P); Composite
 & \ReportingClient queries \CentralMasterInventory. Family value uses \texttt{ProductFamily.totalValue()} with distinct-product counting. Proposed indexes and contextual guidance support reports.\\\hline
-External POS sales input and future analytics queries.\newline
+External POS sales input and read-only inventory queries.\newline
 \scnref{INT-1}, \scnref{MOD-1}
 & Adhere to standards; Encapsulate; Client-Server; Authorize actors; Limit access
-& \POSAdapter translates sales. The \AnalyticsClient reads through \InventoryQuery, with authorized scopes and request-rate limits.\\\hline
+& The \POSAdapter translates sales. Query clients use the \InventoryQuery (Section~\ref{sec:cc-view}).\\\hline
 \end{tabularx}
 \endgroup
 
@@ -57,23 +55,23 @@ External POS sales input and future analytics queries.\newline
 99\% local inventory access; no single outage over 30 minutes.\newline
 \scnref{AV-1}, \scnref{TEST-2}
 & Graceful degradation; State resynchronization; Escalating restart
-& Local operation within storage capacity; replay or \StoreSnapshot after reconnect. Supervised \StoreAgent rebuild restores local access after a process fault (Section~\ref{sec:approaches}).\\\hline
+& Overflow mode keeps sales running when the \Outbox fills, provided local storage still has room. Resynchronization restores central stock, and supervised restart restores local access after a process fault (Section~\ref{sec:cc-view}).\\\hline
 100\% delivery and processing of store events at the \DC.\newline
 \scnref{AV-2}, \scnref{AV-3}
 & Transactions; Retry; Publish-Subscribe
-& Saved acceptance permits \Outbox pruning. The \CFE retains messages until every relevant active subscription acknowledges durable processing. Atomic master state/cursors protect replay.\\\hline
+& Retries, durable acknowledgements and duplicate checks protect queued events (Sections~\ref{sec:cc-view} and~\ref{sec:iep}). After overflow, the \StoreSnapshot restores stock figures while individual omitted events remain outside replay.\\\hline
 Master inventory queries after a master process failure.\newline
 \scnref{AV-3}
 & Redundant spare; Heartbeat; Active redundancy (hot spare)
-& \StandbyMaster on a second \DC host takes over queries after lease expiry. The failed copy restores state/positions and replays. Validate failover time and standby lag (Section~\ref{sec:approaches}).\\\hline
+& The \StandbyMaster takes over queries (Section~\ref{sec:cc-view}). Test query recovery against the \FailoverBound target (Section~\ref{sec:analysis-results}).\\\hline
 100 events per second per store; growth from three to ten stores and one \DC.\newline
 \scnref{PERF-1}, \scnref{PERF-2}, \scnref{SCAL-1}
 & Introduce concurrency; Bound queue sizes; Defer binding; Publish-Subscribe
-& One configuration entry and provisioned identity per new store; processing overlaps delivery. Provision for 1{,}000 live events per second plus recovery and fan-out; load-test timing limits.\\\hline
-Catch-up after 30-minute WAN outage, with live sales.\newline
+& Each store needs a configuration entry and a provisioned identity. At full scale, test both the 95th-percentile and maximum response times (Section~\ref{sec:analysis-results}).\\\hline
+Catch-up after an outage of \OutageLength, with live sales.\newline
 \scnref{PERF-4}
 & Introduce concurrency; Increase resources
-& Size buffering in days. Test the 180{,}000-event backlog through all required consumer acknowledgements. Selected 2{,}000/s per recovering store includes live traffic (Section~\ref{sec:analysis-results}).\\\hline
+& Test one store reconnecting and all ten stores reconnecting under the shared admission budget. Check that every required consumer acknowledges the backlog within \CatchupTarget (Section~\ref{sec:analysis-results}).\\\hline
 Authorized managers/agents; scoped database access.\newline
 \scnref{SEC-1}, \scnref{SEC-3}
 & Authenticate actors (P); Authorize actors (P)
@@ -93,7 +91,5 @@ Hidden testability; client/family changes covered above.\newline
 \end{tabularx}
 \endgroup
 
-We leave quantitative estimates to Section~\ref{sec:analysis-results}.
-Functional calculations remain component responsibilities: usability guidance does
-not itself calculate order quantities or report values. Delivery and availability
-claims depend on the recovery assumptions in Section~\ref{sec:approaches}.
+Delivery and availability depend on the recovery assumptions in
+Section~\ref{sec:approaches}.
