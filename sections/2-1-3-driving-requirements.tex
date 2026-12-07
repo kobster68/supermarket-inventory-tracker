@@ -49,14 +49,14 @@ the parts of our solution, and Section~\ref{sec:analysis-results} derives the nu
   {The store-to-\DC link and the store system.}
   {Normal operation; the link is down for any length of time.}
   {The store system keeps serving reads and updates against the store inventory. It keeps every outgoing event for delivery when the link returns. Section~\ref{sec:analysis-results} sizes the buffer.}
-  {Local reads and updates continue throughout the outage. For an outage of up to \BufferDays, every event recorded during the outage reaches the central system after the link returns, within the catch-up time of \scnref{PERF-4}. For a longer outage, the store's figures at the central system match the store after resynchronization. The separate limit on a local outage, at most 30 minutes, is unchanged.}
+  {Local reads and updates continue throughout the outage. For an outage of up to \BufferDays, every event recorded during the outage reaches the central system after the link returns. Section~\ref{sec:analysis-results} gives the catch-up time: about \BufferReplay for a full buffer. For a longer outage, the store's figures at the central system match the store after resynchronization. The separate limit on a local outage, at most 30 minutes, is unchanged.}
 \scenario{AV-2}
   {The store-to-\DC link or the central system (transient fault).}
   {An event, or the confirmation of its receipt, is lost between a store and the central system.}
   {The store system, the store-to-\DC link and the central system.}
   {Normal operation, 3 to 10 stores at full rate.}
   {The store system sends the event again until the central system confirms it. The central system applies each event once.}
-  {100\% of store events reach the \DC; 0 events lost; 0 events applied twice. In normal operation, delivery takes at most the \scnref{PERF-2} maximum. After an outage, it takes at most the outage length plus the \scnref{PERF-4} catch-up time (\AvTwoWorstCase for a \OutageLength outage). After an outage of more than \BufferDays, the resynchronization of \scnref{AV-1} applies.}
+  {100\% of store events reach the \DC; 0 events lost; 0 events applied twice. In normal operation, delivery takes at most the \scnref{PERF-2} maximum. After an outage lasting \OutageLength, as in \scnref{PERF-4}, it takes at most \AvTwoWorstCase: \OutageLength until the link returns, plus up to \CatchupTarget for processing and acknowledgement. After an outage of more than \BufferDays, the resynchronization of \scnref{AV-1} applies.}
 \scenario{AV-3}
   {An internal software fault at the \DC.}
   {The process that keeps the master record crashes.}
@@ -79,7 +79,7 @@ the parts of our solution, and Section~\ref{sec:analysis-results} derives the nu
   {The central system and its consumers.}
   {Maximum scale: ten stores and one \DC.}
   {The central system stores each event durably, confirms acceptance to the store, and delivers the event to every consumer. Each consumer confirms when it has processed the event.}
-  {1{,}000 events per second sustained. From the first transmission of an event, the store gets the confirmation of acceptance within \PerfTwoAccept at the 95th percentile. Every required consumer has processed and acknowledged the event within \PerfTwoProcessed at the 95th percentile. In normal operation without injected faults, our maximum targets are \PerfTwoMaxAccept for acceptance and \PerfTwoMaxProcessed for processing by every required consumer. No queue at the central system grows without bound.}
+  {1{,}000 events per second sustained. From the first transmission of an event, the store gets the confirmation of acceptance within \PerfTwoAccept at the 95th percentile. Every required consumer has processed and acknowledged the event within \PerfTwoProcessed at the 95th percentile. In normal operation without injected faults, our maximum targets use the same start and end points: \PerfTwoMaxAccept until the store gets the confirmation of durable acceptance, and \PerfTwoMaxProcessed until the central system has the processing acknowledgement of every required consumer. No queue at the central system grows without bound.}
 \scenario{PERF-3}
   {A \DC manager.}
   {Asks for the total value of a product family with nested sub-families.}
@@ -89,10 +89,10 @@ the parts of our solution, and Section~\ref{sec:analysis-results} derives the nu
   {The report returns within 10 seconds; the central system still sustains 1{,}000 events per second.}
 \scenario{PERF-4}
   {The end of an outage between the stores and the \DC.}
-  {The connection returns, and each affected store has a \OutageLength backlog of buffered events.}
+  {The connection returns, and each affected store has \OutageLength of buffered events.}
   {The store systems, the store-to-\DC links and the central system.}
-  {(a) One store, after a \OutageLength outage of its link. (b) All ten stores, after a \OutageLength outage at the \DC.}
-  {The store systems deliver the backlog to the \DC and continue to record live sales. Live events go first.}
+  {(a) One store, after an outage of its link lasting \OutageLength. (b) All ten stores, after an outage at the \DC lasting \OutageLength.}
+  {The store systems deliver the backlog to the \DC and continue to record live sales. The central system gives live events priority when they are next in their store's sequence. A recovering store's new events follow its buffered events.}
   {In (a) and (b), every buffered event has been processed and acknowledged by every required consumer within \CatchupTarget of the connection returning. Live sales continue at the normal rate, and none is lost.}
 \end{scngroup}
 \begin{scngroup}
