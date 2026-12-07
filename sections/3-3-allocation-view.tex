@@ -1,4 +1,4 @@
-% Section 3.3: Allocation (deployment) view. Owner: Slice 5 (issue #21).
+% Section 3.3: Allocation (deployment) view.
 \subsection{Allocation View}
 \label{sec:allocation-view}
 
@@ -11,9 +11,7 @@ and Kazman 15). This packet shows one store repeated across the chain and two
 state supports recovery; runtime exchanges remain in the C\&C view.
 
 \subsubsection{Primary presentation}
-Figure~\ref{fig:deployment} shows the baseline deployment. Each component is nested
-inside its execution host, and persistent state is nested inside that host's
-storage. The WAN is inside our system boundary: it connects the store and \DC
+Figure~\ref{fig:deployment} shows the baseline deployment. Each host lists its runtime components and the persistent state it owns. The WAN is inside our system boundary: it connects the store and \DC
 nodes, even though another organization may operate the physical network.
 The POS system and \AnalyticsClient are outside the boundary.
 
@@ -27,9 +25,8 @@ The POS system and \AnalyticsClient are outside the boundary.
 \subsubsection{Element catalog}
 \paragraph{Nodes and links.}
 Table~\ref{tab:allocation-nodes} records placements and capacity obligations.
-Rates are design requirements for provisioning and load tests, not measurements
-of selected hardware. We do not prescribe processor, disk or operating-system
-models without those tests.
+The rates below set requirements for provisioning and load tests. Processor, disk
+and operating-system choices must be validated against those requirements.
 
 \begin{table}[htbp]
 \centering
@@ -37,52 +34,46 @@ models without those tests.
 \begin{tabularx}{\linewidth}{|>{\raggedright\arraybackslash}p{0.19\linewidth}|>{\raggedright\arraybackslash}X|}
 \hline
 \textbf{Node/link} & \textbf{Allocation and properties}\\\hline
-Store node ($\times N$) & $N=3$ initially, up to 10. Hosts \POSAdapter and \StoreAgent; local storage holds \StoreLocalInventory, \Outbox and recovery history. Sustain 100 events/s locally (\scnref{PERF-1}); size buffering in days: 8{,}640{,}000 events per day, plus orders and headroom. Support 2{,}000 events/s of catch-up while live sales continue (\scnref{PERF-4}).\\\hline
-Primary \DC node & Hosts \CFE, \DCAgent, \CentralMasterInventory, \ShippingOrderFulfillment, \StoreTrackingClient and \ReportingClient. Local storage holds the CFE event store, master inventory database, source/subscription positions and checkpoints. Absorb 1{,}000 live store events/s (\scnref{PERF-2}), plus \DC events, orders, replay and fan-out to both masters. Provision additional ingress/storage capacity for each concurrently recovering store's \scnref{PERF-4} burst.\\\hline
-Second \DC host & Hosts \StandbyMaster with its own database, applied positions and duplicate-detection state. A second \CFE subscription applies every event idempotently. Provides the \InventoryQuery after failover; capacity must cover live delivery, queries and copying state for recovery (\scnref{AV-3}).\\\hline
+Store node ($\times N$) & Hosts \POSAdapter and \StoreAgent; durable storage holds \StoreLocalInventory, \Outbox and local recovery history. Sustain \StorePeakRate locally (\scnref{PERF-1}). Buffer \BufferDays at peak: \BufferEvents, about \BufferSize at an assumed \EventSize per event. Beyond that, overflow mode keeps sales available and requires a \StoreSnapshot on reconnect (Section~\ref{sec:cc-view}). Support up to \RecoveryCap during recovery; sizing is explained in Section~\ref{sec:analysis-results}.\\\hline
+Primary \DC node & Hosts \CFE, \DCAgent, \CentralMasterInventory, \ShippingOrderFulfillment, \StoreTrackingClient and \ReportingClient. Durable storage holds accepted messages, the master inventory, source/subscription positions and duplicate-detection state. Sized and load-tested for ten stores from the start: \DCLiveRate live, \AdmissionBudget during recovery, about \DCDeliveries across five subscribers (Section~\ref{sec:analysis-results}). Adding stores changes configuration only. These are provisioning and validation requirements.\\\hline
+Second \DC host & Runs \StandbyMaster and \LeaseMonitor. Its durable storage holds the standby inventory, applied positions, duplicate-detection state and lease/promotion records. The standby receives events through its own \CFE subscription and serves \InventoryQuery after promotion. The host must support live delivery, queries and recovery state transfer (\scnref{AV-3}).\\\hline
 \DC network & Carries \IEP delivery/acknowledgement, master state transfer and failover coordination. Network \IEP and \InventoryQuery connections use TLS 1.3 with mutual certificates, including inside the \DC; protect recovery transfer likewise.\\\hline
-WAN link & Internal store-to-\DC communication path for the \IEP. TLS 1.3 with mutual certificates protects both directions (\scnref{SEC-2}). Provision for live traffic and recovery; byte-rate sizing depends on message size. Disconnection delays central updates without requiring local transactions to wait.\\\hline
+WAN link & Internal store-to-\DC path for the \IEP, protected by TLS 1.3 with mutual certificates (\scnref{SEC-2}). Outage behavior follows \scnref{AV-1}.\\\hline
 External POS node & One external system per store; sales enter through the \POSAdapter as a one-way stream. Its implementation and storage remain outside our deployment.\\\hline
-External analytics node & Hosts the future \AnalyticsClient outside our boundary. Uses the read-only \InventoryQuery on the active master over mutual TLS, with authorization and rate limits (\scnref{INT-1}); the same controls apply on failover.\\\hline
+External analytics node & Hosts the \AnalyticsClient outside our boundary. Uses the read-only \InventoryQuery on the active master over mutual TLS, with authorization and rate limits (\scnref{INT-1}); the same controls apply on failover.\\\hline
 \end{tabularx}
 \caption{Allocation-view node catalog: placements, storage and capacity properties.}
 \label{tab:allocation-nodes}
 \end{table}
 
 \paragraph{Persistence and failure assumptions.}
-Durable storage survives process restarts; local transactions atomically commit
-inventory changes and outgoing records. The store's retained local log and a
-consistent snapshot are authoritative for rebuilding \StoreLocalInventory.
-Pruning acknowledged \Outbox entries does not remove that recovery history.
-At the \DC, the CFE event store is authoritative for replaying accepted messages
-into both master projections. Each master database commits its applied cursor with
-its updates. Source/subscription positions and duplicate-detection state also
-survive restarts; memory or socket receipt alone is insufficient.
+Durable storage survives process restarts. Store-local inventory and recovery
+history support local rebuilding; acknowledged \Outbox entries can be pruned without
+removing that history. The \CFE event store retains accepted messages needed by active
+subscriptions. Both master databases retain inventory, applied positions and
+duplicate-detection state. Local transactions and recovery follow
+Section~\ref{sec:cc-view}; acknowledgement and retention rules follow
+Section~\ref{sec:iep}.
 
-A WAN outage leaves store reads and updates available while the store process,
-disk and capacity survive (\scnref{AV-1}). Replay is normal for any outage length;
-days of buffering are a provisioning choice, not a bound on the outage. Catch-up
-time grows with the backlog; missing history uses the \StoreSnapshot recovery path.
-The separate local-access requirement is at least 99\% availability and no
-individual local-inventory outage longer than 30 minutes. A supervised restart
-and local rebuild must restore usable access within that limit, including
-detection time; \scnref{TEST-2} measures the interval. If a host cannot restart,
-replacement and durable-state recovery are required; supervision alone does not
-repair hardware.
+A WAN outage leaves store reads and updates available under \scnref{AV-1}, including
+overflow mode after the one-day buffer fills (Section~\ref{sec:cc-view}).
+The separate local-access requirement is at least 99\% availability, with no individual
+local-inventory outage longer than 30 minutes. Detection, restart and local rebuilding
+must fit within that limit (\scnref{TEST-2}). A failed host requires replacement and
+recovery from surviving durable state.
 
-A \CentralMasterInventory process failure leaves the \CFE accepting messages.
-Query clients fail over within 30 seconds to the \StandbyMaster (\scnref{AV-3}). Only
-the master holding the lease serves queries: it stops if renewal fails, and the
-standby takes over only after lease expiry. Lease coordination must preserve that
-exclusivity during a partition. The failed copy restores a consistent copy of the
-survivor's state and per-source applied positions, then replays and rejoins as standby.
+Query failover must complete within \FailoverBound (\scnref{AV-3}); the C\&C recovery
+paragraph in Section~\ref{sec:cc-view} explains the lease, heartbeat, promotion and
+rebuilding of the failed copy. The timing budget is in
+Section~\ref{sec:analysis-results}.
 Failure of the whole Primary \DC node also stops its \CFE and client services:
-stores buffer locally and central acceptance and reports pause; the Second \DC host
-can serve queries over its last applied state, but new updates wait for \CFE recovery.
-The standby does not replicate the event bus or reporting services. Disk recovery
-requires surviving state and subsequent retained history; permanent loss of every
-durable copy cannot meet the no-loss guarantee. Validate lease expiry, state transfer
-and recovery along with failover timing.
+central acceptance and reports pause while stores retain local service. The Second
+\DC host can serve queries over its last applied state after promotion; new updates
+wait for \CFE recovery. It does not replicate the event bus or reporting services.
+Loss of the Second \DC host also removes the \LeaseMonitor, so the active master
+stops serving queries when its lease expires. Recovery requires surviving durable
+state and any subsequent retained history; loss of every durable copy cannot satisfy
+the no-loss guarantee.
 
 \paragraph{Interfaces, behavior and constraints.}
 Event delivery obeys the \IEP (Section~\ref{sec:iep}); read-only queries use the
@@ -90,7 +81,7 @@ Event delivery obeys the \IEP (Section~\ref{sec:iep}); read-only queries use the
 uses the owning service's transactional storage interface. Each internal C\&C
 component/data store has exactly one baseline placement, with one instance per
 store where applicable. External systems are not allocated to our hosts.
-Recovery compares per-source watermarks before replay, as shown in
+Recovery compares per-source positions before replay, as shown in
 Figure~\ref{fig:cc-seq-reconcile}; this packet identifies the surviving storage
 used by that behavior rather than defining another recovery protocol.
 
@@ -108,18 +99,15 @@ external system.
 \item \emph{Store count.} Add a store-node instance, its local storage,
 \StoreAgent configuration, source identity and certificates. The component
 placements repeat; capacity must cover the added traffic (\scnref{SCAL-1}).
-\item \emph{\DC host count.} The primary services and hot standby occupy two
-hosts. A later deployment may separate other \CFE and client services across
-additional hosts, preserving their logical interfaces and storage ownership. Such a change
-requires an updated mapping, secured inter-host links and capacity/failure tests;
-splitting services alone does not establish redundant failover.
 \end{itemize}
 
 \subsubsection{Architecture background}
 We keep store inventory and outgoing messages on store-local storage so WAN
-failure does not interrupt a local transaction. The second \DC host separates the
-master copies' failure boundaries, at the cost of another database and secured
-replication traffic. Other primary services still share a host failure boundary
+failure does not interrupt a local transaction. The second \DC host lets the standby
+survive a primary-host failure. It adds a database and secured replication traffic,
+and also runs the \LeaseMonitor. Placing the monitor there keeps the baseline to two
+\DC hosts while allowing promotion after a primary-host failure, at the cost of
+query availability when the second host fails. Other primary services share a host failure boundary
 and compete for CPU, disk and network capacity. The workload
 in Section~\ref{sec:analysis-results} must be tested with replay and reporting,
 not just steady ingestion. We distinguish process recovery from host/storage
