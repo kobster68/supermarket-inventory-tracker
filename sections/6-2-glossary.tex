@@ -19,7 +19,8 @@
 \item[Shipping Order] A replenishment request raised by a store at minimum stock and confirmed by its manager before publication through the Outbox to the Communications Front-End and Shipping-Order Fulfillment.
 \item[Acknowledgement] Either publisher acceptance from the Communications Front-End after durable persistence, or subscriber confirmation after durable processing or local ignoring; each carries cumulative per-source progress.
 \item[Cumulative acknowledgement] Confirmation of the highest contiguous source sequence accepted or processed, including every earlier position; it can confirm several messages together.
-\item[Central Master Inventory] The authoritative projection of store and warehouse stock from inventory events; each update commits together with duplicate-detection state and its processing cursor.
+\item[Central Master Inventory] The authoritative projection of store and warehouse stock from inventory events; each update commits together with duplicate-detection state and its applied position.
+\item[Cursor (position)] The highest source sequence number through which every message has been handled; accepted positions track durable acceptance, and applied positions track durable processing or local ignoring (Section~\ref{sec:iep}).
 \item[Standby Master Inventory] A hot spare on a second DC host with its own database and event subscription. It processes events continuously and takes over queries after the active master's lease expires.
 \item[DC Agent] The distribution-center component that publishes warehouse inventory changes, including shipment dispatches, through the Communications Front-End for the Central Master Inventory to apply.
 \item[Subscriber] A consumer that filters authorized source streams and acknowledges durable progress: Central Master Inventory, Standby Master Inventory, Shipping-Order Fulfillment, Store-Tracking Client or Reporting Client.

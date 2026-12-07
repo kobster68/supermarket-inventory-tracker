@@ -1,6 +1,5 @@
 % Interface summary; detailed wire contract is in Appendix A.
-\par\noindent
-\begin{minipage}{\linewidth}
+\par\Needspace{28\baselineskip}
 \begingroup
 \small
 \setlength{\parskip}{3pt plus 1pt}
@@ -16,7 +15,8 @@ subscribers filter locally. Appendix~\ref{sec:iep-detail} specifies fields, para
 errors, retry settings and a detailed exchange (Bass, Clements, and Kazman 219, 230).
 
 \textbf{Positions and acknowledgements.} A \emph{position} is the highest source
-sequence number up to which every message has been handled. The \emph{accepted
+sequence number up to which every message has been handled; \emph{cursor} means
+the same thing. The \emph{accepted
 position} records how far the \CFE has stored everything; an \emph{applied position}
 records how far a subscriber has processed everything, including messages it locally
 ignores. The \CFE persists a message, its identity and accepted position before
@@ -25,7 +25,8 @@ position before acknowledging. Positions advance cumulatively and never move bac
 
 If message 42 fails at a subscriber, its applied position stays at 41 even if 43
 was processed. The \CFE redelivers from 42; the subscriber ignores 43 as a duplicate
-and acknowledges through 43 only after 42 succeeds. Acknowledgements are never split.
+and acknowledges through 43 only after 42 succeeds. One acknowledgement always covers
+a contiguous range.
 On the publisher side, the \CFE does not accept 43 before 42.
 
 \textbf{Retention and recovery.} The \Outbox saves the accepted position before
@@ -46,4 +47,3 @@ gets \texttt{BUSY} with a retry delay (Section~\ref{sec:analysis-results}).
 Network sessions use TLS 1.3 with mutual certificates and source/subscription
 authorization (\scnref{SEC-2}, \scnref{SEC-3}).
 \endgroup
-\end{minipage}

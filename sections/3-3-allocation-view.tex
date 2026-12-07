@@ -17,7 +17,7 @@ The POS system and \AnalyticsClient are outside the boundary.
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=\linewidth,height=0.9\textheight,keepaspectratio]{deployment}
+\includegraphics[width=\linewidth,height=0.8\textheight,keepaspectratio]{deployment}
 \caption{Allocation view --- deployment of store and distribution-center components, persistent state and network links.}
 \label{fig:deployment}
 \end{figure}
@@ -105,7 +105,9 @@ placements repeat; capacity must cover the added traffic (\scnref{SCAL-1}).
 We keep store inventory and outgoing messages on store-local storage so WAN
 failure does not interrupt a local transaction. The second \DC host lets the standby
 survive a primary-host failure. It adds a database and secured replication traffic,
-and also runs the \LeaseMonitor. Other primary services share a host failure boundary
+and also runs the \LeaseMonitor. Placing the monitor there keeps the baseline to two
+\DC hosts while allowing promotion after a primary-host failure, at the cost of
+query availability when the second host fails. Other primary services share a host failure boundary
 and compete for CPU, disk and network capacity. The workload
 in Section~\ref{sec:analysis-results} must be tested with replay and reporting,
 not just steady ingestion. We distinguish process recovery from host/storage
